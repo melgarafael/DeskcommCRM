@@ -179,7 +179,8 @@ describe("uma execução, só pelas ferramentas", () => {
         titulo: "Semana", resumo: "A dúvida segue.",
         achados: [{ categoria: "oportunidade", titulo: "Entrega", explicacao: "Perguntou de novo.", provas: [{ ...provas[0]!, message_id: nova }], ...doAchado }], ...mais,
       });
-    expect(await entregar({})).toMatchObject({ erro: "analise_recusada", mensagem: expect.stringContaining(vigiado!) });
+    expect(await entregar({})).toMatchObject({ erro: "analise_recusada", mensagem: expect.stringContaining("listas: true") });
+    expect(await q.usar("trabalho_conversas_proximas", { listas: true })).toMatchObject({ aviso: expect.any(String), em_monitoramento: { achados: [{ id: vigiado }] } });
     expect(await entregar({ monitorados_que_nao_apareceram: ["inventado"] }).catch((e: Error) => e.message)).toMatch(/monitorados_que_nao_apareceram/);
     expect(await entregar({}, { monitorados_que_apareceram: [vigiado] })).toMatchObject({ achados: 1, cobertura: { inteiras: 1 } });
     expect(await linhas("select situacao from public.trabalhadores_achados where id = $1", [vigiado])).toEqual([{ situacao: "novo" }]);

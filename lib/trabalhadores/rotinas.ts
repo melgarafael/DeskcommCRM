@@ -425,7 +425,7 @@ export async function simularRotina(admin: SupabaseClient, orgId: string, id: st
 
 /** As mesmas recusas de `fn_trabalhadores_rodar_rotina`, sem gravar o disparo. */
 export async function impedimento(
-  admin: SupabaseClient, orgId: string, r: Pick<LinhaDaRotina, "id" | "situacao" | "criada_por" | "trabalhador_id" | "parametros">,
+  admin: SupabaseClient, orgId: string, r: Pick<LinhaDaRotina, "id" | "situacao" | "motivo_pausa" | "criada_por" | "trabalhador_id" | "parametros">,
 ): Promise<string | null> {
   if (r.situacao !== "ativa") return "rotina_pausada";
   if (r.motivo_pausa === "login_vencido") return "login_vencido";

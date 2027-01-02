@@ -170,11 +170,14 @@ export const FERRAMENTAS_DO_TRABALHADOR: readonly FerramentaDoTrabalhador[] = [
     description:
       "As próximas conversas desta tarefa que ainda faltam ler, e a cobertura até agora. Chame de novo até acabar. Só no primeiro " +
       "lote, antes de você ler, podem vir ja_recusados, achados que a empresa disse que não conferem, e em_monitoramento, os que ela " +
-      "pediu para vigiar. Guarde as duas listas até entregar: elas não se repetem.",
+      "pediu para vigiar. Guarde as duas listas até entregar: elas só se repetem com listas: true.",
     funcoes: ["analista"],
-    inputSchema: { limite: z.number().int().min(1).max(LIMITES.conversasPorLote).default(LIMITES.conversasPorLote) },
+    inputSchema: {
+      limite: z.number().int().min(1).max(LIMITES.conversasPorLote).default(LIMITES.conversasPorLote),
+      listas: z.boolean().default(false).describe("true traz de novo ja_recusados e em_monitoramento, como estão agora."),
+    },
     servico: "conversasProximas",
-    auditar: ["limite"],
+    auditar: ["limite", "listas"],
     executar: async (proximas, e, ctx) => {
       const { recusados, monitorados, ...lote } = await proximas(ctx, e);
       // O funil e o canal já valeram ao escolher as conversas (`prepararSelecao`); aqui, só quem deixou de poder ser visto.

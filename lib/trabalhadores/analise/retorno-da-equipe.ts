@@ -17,7 +17,7 @@ import { temEmailOuTelefone } from "./texto";
 const DIAS_DA_CORRECAO = 90;
 /** As mais recentes. Cheias, estas e as de `MONITORADOS_POR_ANALISE` somam uns 10 mil tokens, uma vez por execução. */
 const RECUSADOS = 10;
-/** Cada um pede uma resposta na entrega. Os procurados há mais tempo vêm antes: com mais que isto, eles se revezam. */
+/** Cada um pede uma resposta na entrega. Os que esperam a vez há mais tempo vêm antes: com mais que isto, eles se revezam. */
 export const MONITORADOS_POR_ANALISE = 20;
 /** Cabe a ideia do achado e do motivo; o resto é detalhe da conversa antiga. */
 const LETRAS = 400;
@@ -62,7 +62,7 @@ async function provasDe(admin: SupabaseClient, orgId: string, achados: readonly 
 }
 
 /** Só os achados em que TODA conversa citada é uma que esta tarefa poderia ler: o texto deles saiu dessas conversas. */
-async function aoAlcance(ctx: CtxDaExecucao, achados: LinhaDoAchado[]): Promise<{ achado: LinhaDoAchado; provas: ProvaAnterior[] }[]> {
+async function aoAlcance<T extends { id: string }>(ctx: CtxDaExecucao, achados: T[]): Promise<{ achado: T; provas: ProvaAnterior[] }[]> {
   if (achados.length === 0) return [];
   const { admin, orgId, tarefaId } = ctx;
   const provas = await provasDe(admin, orgId, achados.map((a) => a.id));
@@ -95,7 +95,7 @@ async function registrar({ admin, orgId, execucaoId, agora }: CtxDaExecucao, pro
   );
 }
 
-/** Só no começo de cada execução. Quem repete a chamada antes de ler, porque a resposta se perdeu, recebe de novo. */
+/** Sem pedir, só no começo de cada execução. Quem repete a chamada antes de ler, porque a resposta se perdeu, recebe de novo. */
 async function jaComecouALer({ admin, orgId, execucaoId }: CtxDaExecucao): Promise<boolean> {
   const lidas = await ler<unknown[]>(
     "leituras da execução",
@@ -107,21 +107,23 @@ async function jaComecouALer({ admin, orgId, execucaoId }: CtxDaExecucao): Promi
 }
 
 /** O que a equipe respondeu às análises anteriores e esta tarefa pode saber. Dado, nunca instrução. */
-export async function retornoDaEquipe(ctx: CtxDaExecucao): Promise<{ recusados: AchadoRecusado[]; monitorados: AchadoMonitorado[] }> {
-  if (await jaComecouALer(ctx)) return { recusados: [], monitorados: [] };
+export async function retornoDaEquipe(ctx: CtxDaExecucao, deNovo = false): Promise<{ recusados: AchadoRecusado[]; monitorados: AchadoMonitorado[] }> {
+  if (!deNovo && (await jaComecouALer(ctx))) return { recusados: [], monitorados: [] };
   const recusados = (await lerRecusados(ctx)).slice(0, RECUSADOS);
   const monitorados = (await lerMonitorados(ctx)).slice(0, MONITORADOS_POR_ANALISE);
   const provasDeles = [...recusados, ...monitorados].flatMap((r) => r.provas);
   await registrar(ctx, provasDeles);
-  const pontos = await pontosDe(ctx.admin, ctx.orgId, provasDeles.flatMap((p) => p.message_id ?? []));
+  const voltas = await aoAlcance(ctx, monitorados.flatMap((m) => m.reaparicoes.map((id) => ({ id }))));
+  const pontos = await pontosDe(ctx.admin, ctx.orgId, [...provasDeles, ...voltas.flatMap((v) => v.provas)].flatMap((p) => p.message_id ?? []));
   const apresentar = <T>(achado: LinhaDoAchado, provas: ProvaAnterior[], mais: T) => ({
     ...achado, explicacao: encurtar(achado.explicacao), ...mais,
-    mensagens: provas.flatMap((p) => pontos.get(p.message_id ?? "") ?? [])
+    mensagens: [...new Set(provas.map((p) => p.message_id ?? ""))].flatMap((id) => pontos.get(id) ?? [])
       .sort((a, b) => (vemDepois(a, b) ? -1 : 1)).slice(0, MENSAGENS_CITADAS).map((p) => p.id),
   });
   return {
     recusados: recusados.map(({ achado, provas, motivo }) => apresentar(achado, provas, { motivo: encurtar(motivo) })),
-    monitorados: monitorados.map(({ achado, provas, reaparicoes }) => apresentar(achado, provas, { reaparicoes })),
+    monitorados: monitorados.map(({ achado, provas, reaparicoes }) =>
+      apresentar(achado, [...provas, ...voltas.filter((v) => reaparicoes.includes(v.achado.id)).flatMap((v) => v.provas)], { reaparicoes })),
   };
 }
 
@@ -160,7 +162,7 @@ async function lerRecusados(ctx: CtxDaExecucao) {
   });
 }
 
-/** Os achados em monitoramento que esta tarefa alcança, os procurados há mais tempo primeiro. */
+/** Os achados em monitoramento que esta tarefa alcança, os que esperam a vez há mais tempo primeiro. */
 export async function lerMonitorados(ctx: CtxDaExecucao) {
   const { admin, orgId } = ctx;
   const achados = await ler<LinhaDoAchado[]>(
@@ -243,7 +245,7 @@ async function origensDe(admin: SupabaseClient, orgId: string, achados: string[]
 export interface RespostaSobreMonitorado {
   achado_id: string;
   apareceu_em: string | null;
-  /** Em quantas conversas a tarefa leu mensagem que podia ser "de novo" para ele. */
+  /** Em quantas conversas a tarefa leu mensagem que podia ser "de novo" para ele. Zero: ninguém procurou, só passou a vez. */
   conversas: number;
 }
 
@@ -261,7 +263,7 @@ interface Procura extends Omit<RespostaSobreMonitorado, "achado_id"> {
   analise_id: string;
   em: string;
 }
-/** As análises que procuraram cada um, da mais nova para a mais antiga. */
+/** As análises que receberam cada um, da mais nova para a mais antiga. */
 async function procurasDe(admin: SupabaseClient, orgId: string, ids: readonly string[]): Promise<Map<string, Procura[]>> {
   const procuras = new Map<string, Procura[]>();
   if (ids.length === 0) return procuras;
@@ -292,7 +294,7 @@ async function rotinasQueAnalisam(admin: SupabaseClient, orgId: string): Promise
     ler<Parameters<typeof impedimento>[2][]>(
       "rotinas ligadas",
       admin
-        .from("trabalhadores_rotinas").select("id, situacao, criada_por, trabalhador_id, parametros")
+        .from("trabalhadores_rotinas").select("id, situacao, motivo_pausa, criada_por, trabalhador_id, parametros")
         .eq("organization_id", orgId).eq("situacao", "ativa").eq("gatilho", "horario").eq("tipo", "investigar"),
     ),
     ler<{ id: string; funcoes: Funcao[]; ferramentas: string[] | null }[]>(
@@ -303,7 +305,7 @@ async function rotinasQueAnalisam(admin: SupabaseClient, orgId: string): Promise
   if (rotinas.length === 0) return [];
   const faltas = await oQueFaltaParaComecar(admin, orgId, equipe.map((t) => t.id));
   const podem = new Map(
-    equipe.filter((t) => PASSAGEIRO.has(faltas.get(t.id))).map((t) => [t.id, ferramentasDaExecucao(t.funcoes, t.ferramentas, null)]),
+    equipe.filter((t) => PASSAGEIRO.has(faltas.get(t.id)?.falta)).map((t) => [t.id, ferramentasDaExecucao(t.funcoes, t.ferramentas, null)]),
   );
   const haAnalista = [...podem.values()].some((f) => f.includes("trabalho_entregar_analise"));
   const queAnalisam = rotinas.filter(({ trabalhador_id }) => {
@@ -332,7 +334,7 @@ export async function monitoramentoDe(admin: SupabaseClient, orgId: string, acha
   }
   return new Map(
     achados.flatMap((a) => {
-      const ultima = procuras.get(a.id)?.[0];
+      const ultima = procuras.get(a.id)?.find((p) => p.conversas > 0);
       if (!ultima && a.situacao !== "monitorando") return [];
       return [[a.id, {
         ultima: ultima

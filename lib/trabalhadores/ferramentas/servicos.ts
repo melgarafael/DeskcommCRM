@@ -168,7 +168,7 @@ export interface ServicosDoTrabalhador {
 
   // Análise e métricas
   /** As conversas da seleção desta tarefa que ainda faltam ler. Na primeira chamada, congela a seleção. */
-  conversasProximas(ctx: CtxDoTrabalhador, e: { limite: number }): Promise<LoteDeConversas>;
+  conversasProximas(ctx: CtxDoTrabalhador, e: { limite: number; listas: boolean }): Promise<LoteDeConversas>;
   /** Continua de onde esta tarefa parou; `do_inicio` relê desde o começo do trecho da tarefa. */
   lerConversa(ctx: CtxDoTrabalhador, e: { conversation_id: string; do_inicio: boolean }): Promise<PaginaDeConversa>;
   /** Calcula no servidor e grava em `trabalhadores_metricas`. Sem datas, usa o período da tarefa. */

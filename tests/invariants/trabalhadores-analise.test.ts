@@ -1397,9 +1397,9 @@ describe("ver e agir", () => {
       expect(await vem(ctx)).toBe(1);
       await lerTudo(ctx, c.p.conversa);
       expect(await vem(ctx)).toBe(0);
-      expect(await vem(await executar(c.e, ctx.tarefaId, AGORA))).toBe(1);
       expect(await calcularCobertura(db, c.e.org, ctx.tarefaId)).toMatchObject({ inteiras: 1, parciais: 0, nao_lidas: 0 });
       expect(await citar()).toBe("passou");
+      expect(await vem(await executar(c.e, ctx.tarefaId, AGORA))).toBe(1);
     });
 
     it("explicação e motivo longos chegam cortados, e só as dez correções mais novas", async () => {
@@ -1518,9 +1518,9 @@ describe("ver e agir", () => {
     async function naoAfirma(c: Entregue, { ctx }: Awaited<ReturnType<typeof seguinte>>, mensagens: string[]) {
       const antes = await ultima(c);
       if (mensagens.length > 0) expect(await recusa(entregarAnalise(ctx, voltou(c, mensagens)))).toMatch(/cite mensagem que chegou depois/);
+      await entregarAnalise(ctx, naoVoltou(c));
       const outra = await executar(c.e, ctx.tarefaId, ctx.agora!().toISOString());
       expect(await recusa(entregarAnalise(outra, analise()))).toBe("passou");
-      await entregarAnalise(ctx, naoVoltou(c));
       expect([await ultima(c), await situacao(c.id)]).toEqual([antes, "monitorando"]);
     }
 
@@ -1534,7 +1534,7 @@ describe("ver e agir", () => {
       const { ctx, lote } = await noDiaSeguinte(c);
       expect(lote.monitorados).toMatchObject([{ id: c.id, titulo: "Clientes querem entrega", mensagens: [c.m], reaparicoes: [] }]);
       const tenta = (ids: string[] | undefined) => recusa(entregarAnalise(ctx, analise([], { monitorados_que_nao_apareceram: ids })));
-      expect(await tenta(undefined)).toContain(`se apareceu de novo; a lista está em trabalho_conversas_proximas. Falta (${c.id})`);
+      expect(await tenta(undefined)).toMatch(/falta dizer.*listas: true/);
       // O que não é desta empresa, o que não está em monitoramento e o inventado recebem a mesma frase.
       const outra = await entregue();
       await monitorar(outra);
@@ -1615,7 +1615,7 @@ describe("ver e agir", () => {
       await falar(d.e, d.p, MANHA, { created_at: "2026-03-20T12:00:00Z" });
       await falar(d.e, d.p, "2026-03-19T12:00:00Z", { created_at: "2026-03-20T13:00:00Z" });
       const depois = await noDiaSeguinte(d);
-      expect(await recusa(entregarAnalise(depois.ctx, analise()))).toContain(d.id);
+      expect(await recusa(entregarAnalise(depois.ctx, analise()))).toMatch(/falta dizer/);
       await entregarAnalise(depois.ctx, naoVoltou(d));
       expect(await ultima(d)).toMatchObject({ apareceu: false, conversas: 1 });
     });
@@ -1667,7 +1667,10 @@ describe("ver e agir", () => {
 
       // Monitorado outra vez: a primeira não podia ler a seguida, mas a que o trouxe de volta podia.
       await monitorar(c);
-      await naoAfirma(c, await noDiaSeguinte(c), [nova, seguida]);
+      const outraVez = await noDiaSeguinte(c);
+      // A mais nova primeiro, e a da volta entra.
+      expect(outraVez.lote.monitorados[0]!.mensagens).toEqual([nova, c.m]);
+      await naoAfirma(c, outraVez, [nova, seguida]);
     });
 
     it("um achado que traz de volta dois monitorados leva às duas análises", async () => {
@@ -1687,6 +1690,50 @@ describe("ver e agir", () => {
       await monitorar(c);
       const vazio = { periodo_inicio: "2026-03-18T03:00:00Z", periodo_fim: "2026-03-19T03:00:00Z" };
       await naoAfirma(c, await seguinte(c, vazio), []);
+    });
+
+    it("monitorado com a análise já lendo: a recusa manda pedir a lista, e não entrega o id", async () => {
+      const c = await entregue();
+      await falar(c.e, c.p, MANHA);
+      const { ctx, lote } = await noDiaSeguinte(c);
+      expect(lote.monitorados).toEqual([]);
+      await monitorar(c);
+      const texto = await recusa(entregarAnalise(ctx, analise()));
+      expect(texto).toMatch(/peça a lista de agora em trabalho_conversas_proximas com listas: true/);
+      expect(texto).not.toContain(c.id);
+      expect((await conversasProximas(ctx, { limite: 5 })).monitorados).toEqual([]);
+      expect((await conversasProximas(ctx, { limite: 5, listas: true })).monitorados.map((m) => m.id)).toEqual([c.id]);
+      await entregarAnalise(ctx, naoVoltou(c));
+      expect(await ultima(c)).toMatchObject({ apareceu: false, conversas: 1 });
+    });
+
+    it("pedir a lista com a leitura feita também registra de quem é o texto", async () => {
+      const c = await entregue();
+      const outro = await pessoa(c.e.org);
+      await falar(c.e, outro, "2026-03-18T12:00:00Z");
+      const { ctx } = await seguinte(c, { periodo_inicio: "2026-03-18T03:00:00Z", periodo_fim: "2026-03-19T03:00:00Z" });
+      await monitorar(c);
+      const registradas = () => linhas("select 1 from public.trabalhadores_leituras where execucao_id = $1 and conversation_id = $2", [ctx.execucaoId, c.p.conversa]);
+      expect(await registradas()).toHaveLength(0);
+      await conversasProximas(ctx, { limite: 5, listas: true });
+      expect(await registradas()).toHaveLength(1);
+    });
+
+    it("vinte sem mensagem nova passam a vez ao seguinte, e a tela não diz que procurou", async () => {
+      const c = await entregue();
+      await monitorar(c);
+      for (let i = 2; i <= 21; i += 1) {
+        const id = await gravar("trabalhadores_achados", { organization_id: c.e.org, relatorio_id: c.analise_id, ordem: i, categoria: "oportunidade", titulo: `Achado ${i}`, explicacao: "Fictício", situacao: "monitorando" });
+        await semGatilhos("insert into public.trabalhadores_provas (organization_id, achado_id, conversation_id, message_id) values ($1, $2, $3, $4)", [c.e.org, id, c.p.conversa, c.m]);
+      }
+      const um = await seguinte(c);
+      const primeiros = um.lote.monitorados.map((m) => m.id);
+      expect(primeiros).toHaveLength(20);
+      await entregarAnalise(um.ctx, analise());
+      const { achados } = await c.ver();
+      expect(achados.map((a) => a.monitoramento!.ultima)).toEqual(Array(21).fill(null));
+      const segundos = (await seguinte(c, {}, false)).lote.monitorados.map((m) => m.id);
+      expect(segundos[0]).toBe(achados.find((a) => !primeiros.includes(a.id))!.id);
     });
 
     it("com mais de vinte em monitoramento, quem ficou de fora vem primeiro na seguinte", async () => {
@@ -1735,6 +1782,8 @@ describe("ver e agir", () => {
       };
       expect(await com("trabalhadores_rotinas", rotina, "situacao", "pausada", "ativa")).toBe(false);
       expect(await com("trabalhadores_rotinas", rotina, "tipo", "executar", "investigar")).toBe(false);
+      // Ligada, mas esperando alguém entrar na conta de novo.
+      expect(await com("trabalhadores_rotinas", rotina, "motivo_pausa", "login_vencido", null)).toBe(false);
       expect(await com("trabalhadores_rotinas", rotina, "parametros", canal((await pessoa(c.e.org)).canal), canal(c.p.canal))).toBe(false);
       expect(await com("trabalhadores_equipe", c.e.trabalhador, "situacao", "pausado", "ativo")).toBe(false);
       expect(await com("trabalhadores_equipe", c.e.trabalhador, "ferramentas", "{trabalho_ler_conversa}", null)).toBe(false);

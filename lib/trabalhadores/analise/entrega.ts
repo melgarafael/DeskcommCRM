@@ -54,7 +54,8 @@ const O_QUE_FAZER = {
   monitorado_repetido: "responda uma vez só sobre cada achado em monitoramento",
   sem_prova_nova: "para dizer que apareceu de novo, cite mensagem que chegou depois do que as análises dele já leram; se não há, ponha o id em monitorados_que_nao_apareceram",
   monitorado_de_outra_categoria: "o achado que traz de volta um monitorado precisa ter a mesma categoria dele",
-  monitorado_sem_resposta: "diga, de cada achado em em_monitoramento, se apareceu de novo; a lista está em trabalho_conversas_proximas. Falta",
+  // Sem os ids: quem não tem a lista precisa pedi-la, e não responder sobre o que não viu.
+  monitorado_sem_resposta: "falta dizer, de algum achado em em_monitoramento, se apareceu de novo; peça a lista de agora em trabalho_conversas_proximas com listas: true, confira no que você leu e responda sobre cada um",
 } as const;
 interface Problema {
   onde: string;
@@ -131,10 +132,14 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
   const versoes = await versoesDoAgente(admin, orgId, [...citadas.values()].filter((m) => m.sent_via === "ai").map((m) => m.id));
   const resposta = (id: string, apareceu_em: string | null): RespostaSobreMonitorado[] => {
     const conversas = procuradas.get(id.toLowerCase()) ?? 0;
-    // Sem mensagem nova, ninguém procurou.
     return conversas > 0 ? [{ achado_id: id.toLowerCase(), apareceu_em, conversas }] : [];
   };
-  const respostas = (enviada.monitorados_que_nao_apareceram ?? []).flatMap((m) => resposta(m, null));
+  const respostas = [
+    // Sem mensagem nova, ninguém procurou, diga a IA o que disser: fica anotado só que a vez dele passou.
+    ...monitorados.slice(0, MONITORADOS_POR_ANALISE).filter((m) => !procuradas.get(m.achado.id))
+      .map((m): RespostaSobreMonitorado => ({ achado_id: m.achado.id, apareceu_em: null, conversas: 0 })),
+    ...(enviada.monitorados_que_nao_apareceram ?? []).flatMap((m) => resposta(m, null)),
+  ];
   const analiseId = await gravarRelatorio(ctx, tarefa, cobertura, comValores(enviada.resumo, retratos));
   try {
     for (const [i, achado] of enviada.achados.entries()) {
@@ -247,9 +252,9 @@ function problemasDoMonitoramento(
     }
   }
   for (const id of enviada.monitorados_que_nao_apareceram ?? []) responder("monitorados_que_nao_apareceram", id);
-  const faltam = monitorados.slice(0, MONITORADOS_POR_ANALISE).map((m) => m.achado.id)
-    .filter((id) => !respondidos.has(id) && (procuradas.get(id) ?? 0) > 0);
-  if (faltam.length > 0) problemas.push({ onde: "monitoramento", codigo: "monitorado_sem_resposta", veja: faltam.join(", ") });
+  const falta = monitorados.slice(0, MONITORADOS_POR_ANALISE)
+    .some(({ achado: { id } }) => !respondidos.has(id) && (procuradas.get(id) ?? 0) > 0);
+  if (falta) problemas.push({ onde: "monitoramento", codigo: "monitorado_sem_resposta" });
   return problemas;
 }
 
