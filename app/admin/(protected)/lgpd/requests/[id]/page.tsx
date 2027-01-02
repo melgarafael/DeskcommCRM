@@ -1,8 +1,9 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { LgpdRequestAdminDetail } from "./_client";
 
-export const metadata = {
+export const generateMetadata = metadataDoAdmin({
   title: "Solicitação LGPD — Admin",
-};
+});
 
 export default async function AdminLgpdRequestPage({
   params,

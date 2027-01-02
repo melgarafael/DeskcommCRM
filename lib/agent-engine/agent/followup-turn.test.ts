@@ -21,7 +21,8 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { buildTemporalBlock, followupTurnPayloadSchema } from './followup-turn';
+import { buildFlowStepOpeningMessage, buildFollowupOpeningMessage, buildRetomadaOpeningMessage, buildTemporalBlock, followupTurnPayloadSchema } from './followup-turn';
+import type { LeadContext } from '../edge/crm/get-lead-context';
 
 describe('followupTurnPayloadSchema: só payloads bem formados entram no runner', () => {
   it('variante mínima sem promessa (re-entrada acc3) é TOLERADA', () => {
@@ -98,5 +99,52 @@ describe('buildTemporalBlock: re-entrada conta o tempo sem inventar promessa', (
     });
     expect(bloco).toContain('após o intervalo combinado');
     expect(bloco).not.toContain('NaN');
+  });
+});
+
+describe('follow-up turco sem nova mensagem do cliente', () => {
+  const context: LeadContext = {
+    lead_id: 'contact', contact: { name: null, phone: null, email: null, tags: [], is_blocked: false },
+    conversation_id: null, last_human_decision: null, messages: [],
+  };
+
+  it('traduz o tempo e mantém promessa, motivo e citação literalmente', () => {
+    const block = buildTemporalBlock({
+      now: new Date('2026-10-13T12:00:00Z'), idioma: 'tr',
+      lastInbound: { body: 'Please call me. $&', sentAt: '2026-10-11T12:00:00Z' },
+      promise: 'send quote $&', promisedAt: '2026-10-14T09:00:00Z', reason: 'operator reason $&',
+    });
+    expect(block).toContain('geçen süre: 2 gün');
+    expect(block).toContain('Verdiğin söz: send quote $& (zamanı: 2026-10-14T09:00:00Z).');
+    expect(block).toContain('Takibin nedeni: operator reason $&.');
+    expect(block).toContain('Müşterinin son söylediği: "Please call me. $&".');
+    const noHistory = buildTemporalBlock({ now: new Date(), lastInbound: null, idioma: 'tr' });
+    expect(noHistory).toContain('yakın tarihli bir yanıt yok');
+    expect(noHistory).not.toContain('Verdiğin söz');
+  });
+
+  it('orienta as três aberturas a salvar memória em turco e preserva os dados do operador', () => {
+    const scheduled = buildFollowupOpeningMessage('temporal', null, null, context, 'notes', false, 'tr');
+    const flow = buildFlowStepOpeningMessage('temporal', ['ritual original'], 'business $&', 'operator hint $&', 'tr');
+    const resumed = buildRetomadaOpeningMessage(['team quote $&'], null, null, context, 'notes', false, 'tr');
+    for (const opening of [scheduled, flow, resumed]) {
+      expect(opening).toContain('headline ve body alanlarını ve hafıza özetlerini Türkçe yaz');
+      expect(opening).toContain('Müşteriye gönderilen mesajlarda müşterinin dilini izle');
+      expect(opening).toContain('send_message');
+      expect(opening).not.toContain('Aprendeu algo durável');
+    }
+    expect(flow).toContain('ilk iletişimdir');
+    expect(flow).not.toContain('Verdiğin söz');
+    expect(flow).toContain('ritual original');
+    expect(flow).toContain('business $&');
+    expect(flow).toMatch(/operator hint \$&$/);
+    expect(resumed).toContain('müşteri bu mesaja henüz yanıt VERMEDİ');
+    expect(resumed).toContain('- "team quote $&"');
+  });
+
+  it('preserva a abertura anterior nos idiomas fora do escopo', () => {
+    const legacy = buildFlowStepOpeningMessage('tempo', ['ritual'], 'negócio', 'orientação');
+    expect(buildFlowStepOpeningMessage('tempo', ['ritual'], 'negócio', 'orientação', 'es')).toBe(legacy);
+    expect(legacy).toContain('Aprendeu algo durável sobre o lead?');
   });
 });

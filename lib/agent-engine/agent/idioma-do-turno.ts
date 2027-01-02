@@ -42,6 +42,8 @@
  *     `update_lead_state` (a que carrega a regra do item 1) é traduzida e as
  *     demais ficam registradas aqui como pendência declarada, não como
  *     esquecimento.
+ *     Exceção: as orientações dos campos de `save_lead_note` e `get_lead_note`
+ *     mudam de língua, porque são elas que o modelo lê ao redigir a nota.
  *  2. `agendaSystemBlock(toolIds, idioma)`: o texto é COMPOSTO por
  *     `tem(ferramenta)` — cada ramo nomeia um conjunto diferente de
  *     ferramentas. Por isso ele não entra no dicionário como bloco inteiro:
@@ -52,7 +54,11 @@
  *  3. O JSON do fechamento (`commitments`, `objections`, `next_action`,
  *     `rolling_summary`, `declaracao`…) tem chaves que o parser lê: a prosa em
  *     volta muda de língua, as chaves não.
+ *  4. A prosa de retomada e de compactação (`followup-turn.ts`, `compaction.ts`)
+ *     só tem tradução em turco e passa por `falaSoEmTurco`; os demais idiomas
+ *     seguem em português.
  */
+import { interpolarTexto } from '@/lib/assistente-gerencial/textos';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { normalizarIdioma, type Idioma } from '@/lib/i18n/idiomas';
 
@@ -76,7 +82,7 @@ export function idiomaDoMotor(bruto: string | null | undefined): Idioma {
 }
 
 /**
- * A prosa do motor no idioma pedido — a ÚNICA função de resolução.
+ * A prosa do motor no idioma pedido — a função de resolução.
  *
  * `pt-BR` devolve o texto de hoje, byte a byte (é o contrato de `traduzir`: a
  * chave é o português). Idioma sem tradução também degrada para o português em
@@ -91,6 +97,17 @@ export function idiomaDoMotor(bruto: string | null | undefined): Idioma {
 export const falaDoMotor = (texto: string, idioma: Idioma): string => traduzir(texto, idioma);
 
 /**
+ * Prosa de retomada e de memória que só o turco recebe traduzida; os demais
+ * idiomas seguem em português. "1 dia" e "1 hora" já existem nos catálogos de
+ * tela, e passá-las por `falaDoMotor` misturaria duas línguas no mesmo parágrafo.
+ *
+ * Os `{campos}` são trocados numa passada só: um valor escrito pelo cliente com
+ * `{texto}` dentro não é interpolado de novo.
+ */
+export const falaSoEmTurco = (texto: string, idioma: Idioma, valores: Record<string, string | number> = {}): string =>
+  interpolarTexto(traduzir(texto, idioma === 'tr' ? 'tr' : 'pt-BR'), valores);
+
+/**
  * A conjunção entre NOMES DE FERRAMENTA no texto do prompt (`"`a` ou `b`"`).
  *
  * Não mora no dicionário de UI: são dois caracteres que juntam CÓDIGO (nomes de
@@ -100,6 +117,7 @@ export const falaDoMotor = (texto: string, idioma: Idioma): string => traduzir(t
  * byte a byte; o espanhol recebe o `" o "` que fecha a frase.
  */
 export function conjuncaoDeFerramentas(idioma: Idioma): string {
+  if (idioma === 'tr') return ' veya ';
   if (idioma === 'uk') return ' або ';
   return idioma === 'es' ? ' o ' : ' ou ';
 }

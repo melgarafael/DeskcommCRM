@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -5,7 +6,6 @@ import { Card } from "@/components/ui/card";
 import { loadAuthUser } from "@/lib/auth/server";
 import { tagDeIdioma } from "@/lib/i18n/datas";
 import { traduzir } from "@/lib/i18n/dicionario";
-import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { lerAtrasoDoModulo, type AtrasoPorVinculo } from "@/lib/extensions/eventos-do-modulo";
 import { checkCompatibility } from "@/lib/extensions/manifest";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -38,7 +38,7 @@ function motivoDeSuspensao(artefato: unknown): MotivoDeSuspensao | null {
   return r.reason === "host_api_unsupported" ? "faixa" : "outro";
 }
 
-export const metadata = { title: "Extensões da instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "Extensões da instalação" });
 export const dynamic = "force-dynamic";
 
 /**
@@ -77,7 +77,7 @@ export const dynamic = "force-dynamic";
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
-  const idioma = normalizarIdioma(usuario.locale);
+  const idioma = usuario.idioma;
   const t = (s: string) => traduzir(s, idioma);
 
   const db = createAdminClient();

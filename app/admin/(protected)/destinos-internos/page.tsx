@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 
 import { loadAuthUser } from "@/lib/auth/server";
@@ -9,7 +10,7 @@ import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
 
 import { FormularioDeDestinosInternos } from "./_form";
 
-export const metadata = { title: "Destinos internos" };
+export const generateMetadata = metadataDoAdmin({ title: "Destinos internos" });
 export const dynamic = "force-dynamic";
 
 /**

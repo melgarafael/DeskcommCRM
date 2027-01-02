@@ -23,6 +23,8 @@ export function textoDoAssistente(
   return interpolarTexto(traduzido, valores);
 }
 export function instrucaoDeIdioma(idioma?: string | null): string {
+  if (normalizarIdioma(idioma) === "tr")
+    return "Başlıklar ve değişiklik açıklamaları dahil tüm yanıtlarını Türkçe yaz.";
   if (normalizarIdioma(idioma) === "en")
     return "Responda em inglês, inclusive nos títulos e nas explicações das edições.";
   if (normalizarIdioma(idioma) === "fr")

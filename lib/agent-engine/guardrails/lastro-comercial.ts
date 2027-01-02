@@ -120,7 +120,7 @@ function valores(cru: string, daEmpresa = false, moedaDaOrg?: string): Set<strin
   const separadores = moedaLida === undefined ? undefined : separadoresDaMoeda(moedaLida);
   const moedaDecimalPorPonto = separadores?.decimal === '.' || moedaDaOrg === 'UAH' ? moedaLida : undefined;
   const moedaDecimalPorVirgula = separadores?.decimal === ',' ? moedaLida : undefined;
-  for (const p of extractPromises(cru, moedaDaOrg)) {
+  for (const p of extractPromises(cru, moedaDaOrg, daEmpresa)) {
     switch (p.kind) {
       case 'price':
         out.add(`price:${p.moeda ?? 'BRL'}:${p.value}`);

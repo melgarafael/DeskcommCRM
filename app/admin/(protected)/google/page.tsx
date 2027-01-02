@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 
@@ -8,7 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { FormularioDoGoogle } from "./_form";
 
-export const metadata = { title: "Google Agenda da instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "Google Agenda da instalação" });
 export const dynamic = "force-dynamic";
 
 /**

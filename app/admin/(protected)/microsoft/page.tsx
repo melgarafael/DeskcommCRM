@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 
@@ -8,7 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { FormularioDaMicrosoft } from "./_form";
 
-export const metadata = { title: "Agenda do Outlook da instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "Agenda do Outlook da instalação" });
 export const dynamic = "force-dynamic";
 
 /**

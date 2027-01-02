@@ -154,6 +154,11 @@ Emin olunmayan bir terimde bu tablo esas alınır. Aynı Portekizce terim her ye
 | quadro (kanban) | pano |
 | passagem (devir anlamında) | devir |
 | Central de Conexões | Bağlantı Merkezi |
+| trabalhador (arka planda çalışan AI özelliği) | AI çalışanı. Yalın "çalışan" insan çalışan demektir. |
+| recado (uygulama içi duyuru) | duyuru |
+| retorno (takip akışı) | geri dönüş; planlanmış mesajın kendisiyse "takip mesajı" |
+| broadcast | toplu yayın |
+| sinal (ön ödeme) | kapora |
 | estornar | iade et |
 
 **CSV sütun adları çevrilmez.** `nome, telefone, email, cpf, nascimento, tags` gibi sütun adları içe aktarıcının tanıdığı başlıklardır (`lib/contacts/csv.ts`). Metinde olduğu gibi kalır.

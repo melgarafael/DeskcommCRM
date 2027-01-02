@@ -28,6 +28,7 @@ const ATENDE_EM: Record<string, RegExp> = {
   // legível, mas diz ao modelo a norma errada.
   "pt-PT": /atende em português \(Portugal\)/,
   fr: /sert ses clients en français/,
+  tr: /Bu kuruluş Türkçe hizmet verir/,
   uk: /обслуговує українською/,
 };
 

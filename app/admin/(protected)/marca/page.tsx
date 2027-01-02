@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 
 import { AtalhosDoMenuDaInstalacao } from "./_atalhos-do-menu";
@@ -20,14 +21,13 @@ import {
   temasInstaladosDaPlataforma,
 } from "@/lib/extensions/tema-da-plataforma";
 import { tagDeIdioma } from "@/lib/i18n/datas";
-import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
 import { AbasNaUrl } from "@/components/ui/abas-na-url";
 import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
 import { FormularioDaMarca } from "./_form";
 
-export const metadata = { title: "Marca da instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "Marca da instalação" });
 export const dynamic = "force-dynamic";
 
 /**
@@ -73,7 +73,7 @@ function instanteLegivel(iso: string | null, idioma: string): string | null {
 export default async function Page() {
   const usuario = await loadAuthUser();
   if (!usuario?.is_platform_admin) notFound();
-  const idioma = normalizarIdioma(usuario.locale);
+  const idioma = usuario.idioma;
 
   const [linha, cssPersonalizado, cssPersonalizadoEscuro, temasInstalados, temaEscolhido, atalhos] =
     await Promise.all([

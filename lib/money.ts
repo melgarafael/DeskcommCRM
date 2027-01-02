@@ -521,7 +521,7 @@ export function formatSomaPorMoeda(
  * agente. Servi-las exige levar as casas da moeda a cada leitor antes.
  */
 export const MOEDAS_SERVIDAS = [
-  "AOA", "ARS", "BOB", "BRL", "CRC", "DOP", "EUR", "GTQ", "HNL", "MXN", "NIO", "PEN", "UAH", "USD", "UYU",
+  "AOA", "ARS", "BOB", "BRL", "CRC", "DOP", "EUR", "GTQ", "HNL", "MXN", "NIO", "PEN", "TRY", "UAH", "USD", "UYU",
 ] as const;
 export type MoedaServida = (typeof MOEDAS_SERVIDAS)[number];
 

@@ -120,6 +120,7 @@ import { loadRecentCopies, loadSpinningKnobs } from "../spinning/store";
 import { chaveDaCopia } from "../spinning/chave-da-copia";
 import { carregarBlocoDoNegocio } from './negocio-do-followup';
 import { semACitacao } from './citacao-da-bolha';
+import { falaSoEmTurco, type Idioma } from './idioma-do-turno';
 
 
 const DAY_MS = 86_400_000;
@@ -248,16 +249,16 @@ export interface FollowupTurnDeps extends InboundTurnDeps {
 }
 
 /** Duração humana pt-br do intervalo desde a última resposta — só ordem de grandeza. */
-function humanizeElapsed(ms: number): string {
+function humanizeElapsed(ms: number, idioma: Idioma): string {
   if (ms >= DAY_MS) {
     const days = Math.floor(ms / DAY_MS);
-    return days === 1 ? '1 dia' : `${days} dias`;
+    return days === 1 ? falaSoEmTurco('1 dia', idioma) : falaSoEmTurco('{n} dias', idioma, { n: days });
   }
   if (ms >= HOUR_MS) {
     const hours = Math.floor(ms / HOUR_MS);
-    return hours === 1 ? '1 hora' : `${hours} horas`;
+    return hours === 1 ? falaSoEmTurco('1 hora', idioma) : falaSoEmTurco('{n} horas', idioma, { n: hours });
   }
-  return 'menos de uma hora';
+  return falaSoEmTurco('menos de uma hora', idioma);
 }
 
 /**
@@ -272,60 +273,67 @@ export function buildTemporalBlock(input: {
   promise?: string | undefined;
   promisedAt?: string | undefined;
   lastInbound: { body: string; sentAt: string } | null;
+  idioma?: Idioma;
 }): string {
+  const idioma = input.idioma ?? 'pt-BR';
   const parts: string[] = [];
 
   if (input.lastInbound !== null) {
     const elapsedMs = input.now.getTime() - Date.parse(input.lastInbound.sentAt);
     parts.push(
       Number.isNaN(elapsedMs)
-        ? 'Você está retomando o contato com o lead após o intervalo combinado.'
-        : `Passaram ${humanizeElapsed(Math.max(0, elapsedMs))} desde a última resposta do lead.`,
+        ? falaSoEmTurco('Você está retomando o contato com o lead após o intervalo combinado.', idioma)
+        : falaSoEmTurco('Passaram {tempo} desde a última resposta do lead.', idioma, {
+            tempo: humanizeElapsed(Math.max(0, elapsedMs), idioma),
+          }),
     );
   } else {
-    parts.push('Você está retomando o contato com o lead; não há resposta recente registrada na conversa.');
+    parts.push(falaSoEmTurco('Você está retomando o contato com o lead; não há resposta recente registrada na conversa.', idioma));
   }
 
   const promise = input.promise?.trim();
   if (promise) {
     parts.push(
-      input.promisedAt ? `Você prometeu: ${promise} (para ${input.promisedAt}).` : `Você prometeu: ${promise}.`,
+      input.promisedAt
+        ? falaSoEmTurco('Você prometeu: {promessa} (para {quando}).', idioma, { promessa: promise, quando: input.promisedAt })
+        : falaSoEmTurco('Você prometeu: {promessa}.', idioma, { promessa: promise }),
     );
   }
 
   const reason = input.reason?.trim();
   if (reason) {
-    parts.push(`Motivo do follow-up: ${reason}.`);
+    parts.push(falaSoEmTurco('Motivo do follow-up: {motivo}.', idioma, { motivo: reason }));
   }
 
   if (input.lastInbound !== null) {
-    parts.push(`A última coisa que o lead disse foi: "${input.lastInbound.body}".`);
+    parts.push(falaSoEmTurco('A última coisa que o lead disse foi: "{texto}".', idioma, { texto: input.lastInbound.body }));
   }
 
   return parts.join(' ');
 }
 
 /** Abertura do follow-up: bloco temporal no topo do sufixo + o ritual padrão. */
-function buildFollowupOpeningMessage(
+export function buildFollowupOpeningMessage(
   temporalBlock: string,
   previous: LeadCheckpointRow | null,
   leadState: LeadStateRow | null,
   context: LeadContext,
   notesIndexBlock: string,
   projeta = false,
+  idioma: Idioma = 'pt-BR',
 ): string {
   return [
-    'Follow-up agendado: você havia combinado retornar a este lead — NÃO houve nova mensagem dele desde então.',
+    falaSoEmTurco('Follow-up agendado: você havia combinado retornar a este lead — NÃO houve nova mensagem dele desde então.', idioma),
     '',
-    '## Contexto temporal do follow-up',
+    falaSoEmTurco('## Contexto temporal do follow-up', idioma),
     temporalBlock,
     '',
     ...ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
     '',
-    'Retome a conversa com naturalidade usando a tool send_message — NUNCA escreva a resposta como texto direto',
-    '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
-    'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
-    'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
+    falaSoEmTurco('Retome a conversa com naturalidade usando a tool send_message — NUNCA escreva a resposta como texto direto', idioma),
+    falaSoEmTurco('(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.', idioma),
+    falaSoEmTurco('Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).', idioma),
+    falaSoEmTurco('Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).', idioma),
   ].join('\n');
 }
 
@@ -347,12 +355,13 @@ export function buildFlowStepOpeningMessage(
   ritual: string[],
   negocioBlock: string,
   promptHint: string | undefined,
+  idioma: Idioma = 'pt-BR',
 ): string {
   const partes = [
-    'Passo de um fluxo de follow-up: a equipe configurou esta mensagem para sair agora. Não presuma',
-    'conversa nem combinado que não estejam no histórico abaixo — se o histórico está vazio, este é o primeiro contato.',
+    falaSoEmTurco('Passo de um fluxo de follow-up: a equipe configurou esta mensagem para sair agora. Não presuma', idioma),
+    falaSoEmTurco('conversa nem combinado que não estejam no histórico abaixo — se o histórico está vazio, este é o primeiro contato.', idioma),
     '',
-    '## Contexto temporal do follow-up',
+    falaSoEmTurco('## Contexto temporal do follow-up', idioma),
     temporalBlock,
     '',
     ...ritual,
@@ -360,12 +369,12 @@ export function buildFlowStepOpeningMessage(
   ];
   if (negocioBlock !== '') partes.push(negocioBlock, '');
   partes.push(
-    'Escreva a mensagem usando a tool send_message — NUNCA escreva a resposta como texto direto',
-    '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
-    'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
-    'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
+    falaSoEmTurco('Escreva a mensagem usando a tool send_message — NUNCA escreva a resposta como texto direto', idioma),
+    falaSoEmTurco('(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.', idioma),
+    falaSoEmTurco('Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).', idioma),
+    falaSoEmTurco('Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).', idioma),
   );
-  if (promptHint) partes.push('', '## Orientação do passo do fluxo', promptHint);
+  if (promptHint) partes.push('', falaSoEmTurco('## Orientação do passo do fluxo', idioma), promptHint);
   return partes.join('\n');
 }
 
@@ -782,15 +791,16 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
     await runAgentTurn(deps, job, pool, ctx, {
       channelSessionId: target.channelSessionId,
       conversationId: target.conversationId,
-      buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) => {
+      buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta, idioma }) => {
         const temporalBlock = buildTemporalBlock({
           now: clock(),
           reason: payload.reason,
           promise: payload.promise,
           promisedAt: payload.promised_at,
           lastInbound: lastInboundOf(context),
+          idioma,
         });
-        return buildFollowupOpeningMessage(temporalBlock, previous, leadState, context, notesIndexBlock, projeta);
+        return buildFollowupOpeningMessage(temporalBlock, previous, leadState, context, notesIndexBlock, projeta, idioma);
       },
     });
   };
@@ -824,26 +834,27 @@ export function buildRetomadaOpeningMessage(
   context: LeadContext,
   notesIndexBlock: string,
   projeta = false,
+  idioma: Idioma = 'pt-BR',
 ): string {
   const falas = falasDaEquipe
     .map((t) => t.trim())
     .filter((t) => t !== '')
     .map((t) => `- "${t}"`);
   return [
-    'Retomada após atendimento da equipe: uma pessoa da equipe atendeu este cliente e acabou de devolver o atendimento a você.',
-    'A última mensagem da conversa é da equipe — o cliente ainda NÃO respondeu a ela.',
+    falaSoEmTurco('Retomada após atendimento da equipe: uma pessoa da equipe atendeu este cliente e acabou de devolver o atendimento a você.', idioma),
+    falaSoEmTurco('A última mensagem da conversa é da equipe — o cliente ainda NÃO respondeu a ela.', idioma),
     '',
-    '## O que a equipe acabou de enviar ao cliente',
-    ...(falas.length > 0 ? falas : ['(a equipe enviou um arquivo ou mídia sem texto — veja no histórico)']),
+    falaSoEmTurco('## O que a equipe acabou de enviar ao cliente', idioma),
+    ...(falas.length > 0 ? falas : [falaSoEmTurco('(a equipe enviou um arquivo ou mídia sem texto — veja no histórico)', idioma)]),
     '',
     ...ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
     '',
-    'Continue o atendimento a partir do que a equipe enviou, seguindo as suas instruções (por exemplo: confirmar',
-    'se o cliente recebeu e conduzir ao próximo passo). NÃO repita o que a equipe já disse e não se apresente de novo.',
-    'Responda usando a tool send_message — NUNCA escreva a resposta como texto direto',
-    '(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.',
-    'Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).',
-    'Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).',
+    falaSoEmTurco('Continue o atendimento a partir do que a equipe enviou, seguindo as suas instruções (por exemplo: confirmar', idioma),
+    falaSoEmTurco('se o cliente recebeu e conduzir ao próximo passo). NÃO repita o que a equipe já disse e não se apresente de novo.', idioma),
+    falaSoEmTurco('Responda usando a tool send_message — NUNCA escreva a resposta como texto direto', idioma),
+    falaSoEmTurco('(texto fora de tool é descartado pelo runtime). Use get_lead_context se precisar reler o contexto.', idioma),
+    falaSoEmTurco('Houve avanço REAL no funil neste turno? Marque-o com update_lead_state (só o próximo estágio válido).', idioma),
+    falaSoEmTurco('Aprendeu algo durável sobre o lead? Salve com save_lead_note (a headline entra no índice de memória).', idioma),
   ].join('\n');
 }
 
@@ -915,8 +926,8 @@ async function runRetomadaAoDevolver(
   await runAgentTurn(deps, job, pool, ctx, {
     channelSessionId: target.channelSessionId,
     conversationId: target.conversationId,
-    buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) =>
-      buildRetomadaOpeningMessage(falas, previous, leadState, context, notesIndexBlock, projeta),
+    buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta, idioma }) =>
+      buildRetomadaOpeningMessage(falas, previous, leadState, context, notesIndexBlock, projeta, idioma),
   });
 }
 
@@ -1307,13 +1318,14 @@ async function runFlowDrivenTurn(
           }
         },
       },
-      buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta }) => {
-        const temporalBlock = buildTemporalBlock({ now: clock(), lastInbound: lastInboundOf(context) });
+      buildOpening: ({ previous, leadState, context, notesIndexBlock, projeta, idioma }) => {
+        const temporalBlock = buildTemporalBlock({ now: clock(), lastInbound: lastInboundOf(context), idioma });
         return buildFlowStepOpeningMessage(
           temporalBlock,
           ritualBlocks(previous, leadState, context, notesIndexBlock, projeta),
           negocioBlock,
           input.promptHint,
+          idioma,
         );
       },
     });

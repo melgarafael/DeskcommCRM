@@ -8,6 +8,9 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { CredentialsList } from "./CredentialsList";
 import type { CredentialRow } from "@/hooks/ai/useCredentials";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+import { QuadroDeAssinaturaDoConsumidor } from "./QuadroDeAssinaturaDoConsumidor";
+import tr from "@/lib/i18n/traducoes/tr.json";
 
 const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -32,6 +35,22 @@ const conferida = (over: Partial<CredentialRow>): CredentialRow => ({
 });
 
 describe("CredentialsList — a chave do Jev segue a origem", () => {
+  it("traduz os grupos e a assinatura, mantendo o nome salvo da credencial", () => {
+    const nome = "Provedor personalizado (compatível com OpenAI)";
+    const linhas = [conferida({ provider: "custom", label: nome })];
+    api.get.mockResolvedValue({ data: linhas });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IdiomaProvider locale="tr">
+          <CredentialsList initialData={linhas} canWrite={false} usageMap={{}} />
+          <QuadroDeAssinaturaDoConsumidor idioma="tr" />
+        </IdiomaProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("heading", { name: tr[nome] })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: nome })).toBeTruthy();
+    expect(screen.getByTestId("assinatura-openai-assinatura")).toHaveTextContent(tr["OpenAI pela assinatura (ChatGPT)"]);
+  });
   it("com o Jev pela OpenRouter, 'Usada em' fica na credencial OpenRouter, não na TypeSafe", () => {
     const linhas = [
       conferida({}),

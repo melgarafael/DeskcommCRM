@@ -5,6 +5,7 @@ import { PlatformModeBanner } from "./PlatformModeBanner";
 import { AvisoSemSmtp } from "./AvisoSemSmtp";
 import { AdminSidebar } from "./AdminSidebar";
 import { BuscaDoAdmin } from "./BuscaDoAdmin";
+import { SeletorDeIdioma } from "@/components/shell/SeletorDeIdioma";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -131,6 +132,7 @@ export function AdminShell({
               <div className="flex max-lg:ml-auto lg:flex-1 lg:px-3">
                 <BuscaDoAdmin modulosLigados={modulosLigados} recursos={recursosNaBusca} />
               </div>
+              <SeletorDeIdioma />
             </header>
             {/* `overflow-x-hidden` como rede de segurança — mesmo motivo do
                 `AppShell` (ver comentário lá): se algo estourar a largura, a

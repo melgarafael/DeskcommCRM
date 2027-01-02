@@ -57,6 +57,7 @@ const CONECTIVO: Record<Idioma, string> = {
   es: "en",
   en: "in",
   fr: "à",
+  tr: "-",
   uk: "в",
 };
 
@@ -69,6 +70,7 @@ const HL: Record<Idioma, string> = {
   es: "es",
   en: "en",
   fr: "fr",
+  tr: "tr",
   uk: "uk",
 };
 
