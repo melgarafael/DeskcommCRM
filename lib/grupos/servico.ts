@@ -21,6 +21,10 @@ import { resolveSessionRef, CHANNEL_SESSION_REF_COLUMNS, type ChannelSessionRef 
 import type { ChannelGroup, ChannelProvider } from "@/lib/channels/types";
 import { metadataComLeituraLiberada } from "@/lib/grupos/leitura-de-grupos";
 import { lerLigarGruposNovos, metadataComLigarGruposNovos } from "@/lib/grupos/grupos-novos";
+import {
+  lerControleDeEntradaPorApi,
+  metadataComControleDeEntradaPorApi,
+} from "@/lib/grupos/entrada-por-api";
 import { criarIngestDeGrupoDb, garantirConversaDoGrupo } from "@/lib/grupos/ingest";
 import { logger } from "@/lib/logger";
 
@@ -120,6 +124,13 @@ export interface GruposDb {
    * mostrar a chave ligada sem estar).
    */
   registrarLigarGruposNovos(org: string, sessionId: string, ligado: boolean): Promise<boolean>;
+  /**
+   * #6346 (decisão B) — grava a chave "Permitir controle de entrada por API"
+   * no `metadata` da conexão. `false` = não deu para gravar (a tela avisa e
+   * não mostra a chave ligada). A chave não se liga sozinha: só esta escrita,
+   * feita por um Gerente na tela, a muda.
+   */
+  registrarControleDeEntradaPorApi(org: string, sessionId: string, ligado: boolean): Promise<boolean>;
 }
 
 
@@ -309,17 +320,34 @@ export async function listarGruposDoNumero(
 export async function listarGruposComCausa(
   deps: DepsDeGrupos,
   e: { organizationId: string; channelSessionId: string },
-): Promise<{ grupos: GrupoDoNumero[]; causa: CausaDoVazioDeGrupos | null; ligarGruposNovos: boolean }> {
+): Promise<{
+  grupos: GrupoDoNumero[];
+  causa: CausaDoVazioDeGrupos | null;
+  ligarGruposNovos: boolean;
+  controleDeEntradaPorApi: boolean;
+}> {
   const s = await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
   const grupos = await montarListaDeGrupos(deps, e, s);
   // #5849 — a chave por NÚMERO vai junto na lista: é o que a tela precisa para
   // desenhar a chave ligada ou desligada sem uma segunda leitura.
   const ligarGruposNovos = lerLigarGruposNovos(s.metadata);
+  // #6346 (decisão B) — a mesma régua para o interruptor por NÚMERO do
+  // controle de entrada por API: a tela desenha as duas chaves sem leitura extra.
+  const controleDeEntradaPorApi = lerControleDeEntradaPorApi(s.metadata);
   const lerFiltro = deps.lerFiltroDeGrupos;
-  if (grupos.length > 0 || !lerFiltro) return { grupos, causa: null, ligarGruposNovos };
+  if (grupos.length > 0 || !lerFiltro) {
+    return { grupos, causa: null, ligarGruposNovos, controleDeEntradaPorApi };
+  }
   const estado = await lerFiltro(s.provider, s.sessionRef).catch(() => null);
-  if (estado?.ignoreGroups !== true || estado.storeEnabled !== true) return { grupos, causa: null, ligarGruposNovos };
-  return { grupos, causa: { ...CAUSA_IGNORE_GROUPS, passos: [...CAUSA_IGNORE_GROUPS.passos] }, ligarGruposNovos };
+  if (estado?.ignoreGroups !== true || estado.storeEnabled !== true) {
+    return { grupos, causa: null, ligarGruposNovos, controleDeEntradaPorApi };
+  }
+  return {
+    grupos,
+    causa: { ...CAUSA_IGNORE_GROUPS, passos: [...CAUSA_IGNORE_GROUPS.passos] },
+    ligarGruposNovos,
+    controleDeEntradaPorApi,
+  };
 }
 
 /**
@@ -757,6 +785,54 @@ export async function definirLigarGruposNovos(
 }
 
 /**
+ * #6346 (decisão B) — o interruptor por NÚMERO "Permitir controle de entrada
+ * por API".
+ *
+ * Não fala com o WhatsApp: a decisão vale para as rotas de entrada em grupo
+ * chamadas por token `dsk_…` deste número, e é lida no domínio a cada gesto.
+ * Grava no `metadata` da conexão (jsonb, sem migration), preservando as outras
+ * chaves. A chave nasce AUSENTE = desligada; só um Gerente em Conexões › Grupos
+ * a liga, e nenhum caminho automático a liga. Auditada com ator humano.
+ */
+export async function definirControleDeEntradaPorApi(
+  deps: DepsDeGrupos,
+  e: {
+    organizationId: string;
+    channelSessionId: string;
+    ligado: boolean;
+    actorUserId: string;
+    requestId: string;
+  },
+): Promise<{ controle_de_entrada_por_api: boolean; registrado: boolean }> {
+  await sessaoComGrupos(deps, e.organizationId, e.channelSessionId);
+  const registrado = await deps.db.registrarControleDeEntradaPorApi(
+    e.organizationId,
+    e.channelSessionId,
+    e.ligado,
+  );
+  if (!registrado) {
+    logger.warn("grupos: o interruptor de controle de entrada por API não ficou gravado no CRM", {
+      organizationId: e.organizationId,
+      channelSessionId: e.channelSessionId,
+      ligado: e.ligado,
+    });
+  }
+  await deps.audit({
+    action: "channel.group_api_control_changed",
+    organizationId: e.organizationId,
+    actorUserId: e.actorUserId,
+    resourceId: e.channelSessionId,
+    requestId: e.requestId,
+    metadata: {
+      channel_session_id: e.channelSessionId,
+      controle_de_entrada_por_api: e.ligado,
+      registrado_no_crm: registrado,
+    },
+  });
+  return { controle_de_entrada_por_api: e.ligado, registrado };
+}
+
+/**
  * #5365 — a liberação mora em `channel_sessions.metadata` (jsonb, JÁ existente:
  * um booleano de tela não paga migration, mesma casa da opção da #999). A
  * escrita é de UMA chave, com as outras relidas e devolvidas como estavam; sem
@@ -880,6 +956,11 @@ export function criarDepsDeGrupos(admin: SupabaseClient): DepsDeGrupos {
       async registrarLigarGruposNovos(org, sessionId, ligado) {
         return gravarMetadataDaSessao(admin, org, sessionId, (metadata) =>
           metadataComLigarGruposNovos(metadata, ligado),
+        );
+      },
+      async registrarControleDeEntradaPorApi(org, sessionId, ligado) {
+        return gravarMetadataDaSessao(admin, org, sessionId, (metadata) =>
+          metadataComControleDeEntradaPorApi(metadata, ligado),
         );
       },
     },
