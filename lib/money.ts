@@ -220,7 +220,6 @@ const formatadores = new Map<string, Intl.NumberFormat>();
  * escolher o locale, é ele que decide, e esta tabela some.
  */
 const LOCALE_DA_MOEDA_SEM_PAIS: Readonly<Record<string, string>> = {
-  TRY: "tr-TR",
   EUR: "pt-PT",
   // PYG tem país, mas a maximização responde o idioma ERRADO para dinheiro:
   // `und-PY` vira `gn-Latn-PY` (guarani), que o ICU não tem, e o formatador

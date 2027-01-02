@@ -18,6 +18,80 @@ describe("a trava de preço na organização em lira turca", () => {
     expect(extractPromises(texto, "TRY")).toEqual([{ kind: "price", moeda: "TRY", value }]);
   });
 
+  it.each([
+    ["Fiyatı 500 lira", 50000],
+    ["500 LİRA", 50000],
+    ["500 Türk lirası", 50000],
+    ["500 liraya veririm", 50000],
+    ["Sadece 500 liralık", 50000],
+    ["500,-TL", 50000],
+    ["500.- TL", 50000],
+    ["2 bin TL", 200000],
+    ["2 bin lira", 200000],
+    ["₺2 bin", 200000],
+    ["1,5 milyon TL", 150000000],
+  ])("lê a lira como o turco a escreve na conversa: %s", (texto, value) => {
+    expect(extractPromises(texto, "TRY")).toEqual([{ kind: "price", moeda: "TRY", value }]);
+  });
+
+  it.each([
+    "%50 indirim",
+    "yüzde 50 indirim",
+    "Yüzde 50 İndirim",
+    "%50'ye varan indirim",
+    "50% iskonto",
+    "İndirim oranı %50",
+    "%50 ek indirim",
+    "%50 sezon indirimi",
+    "%50 oranında bir indirim",
+    "%50'ye varan büyük indirim",
+  ])("lê o desconto escrito em turco: %s", (texto) => {
+    expect(extractPromises(texto, "TRY")).toContainEqual({ kind: "discount", value: 50 });
+    expect(decidePromise({ candidate: texto, moedaDaOrg: "TRY", table: { maxDiscountPercent: 10 } }).allow).toBe(false);
+  });
+
+  it.each([
+    ["12 taksit", 12],
+    ["12 takside bölelim", 12],
+    ["12 aya varan taksit", 12],
+    ["12 aya kadar vade farksız taksit", 12],
+    ["3-6 taksit", 6],
+    ["12 aya varan faizsiz taksit", 12],
+    ["12 ay sıfır faizli taksit", 12],
+    ["12 ay boyunca taksit", 12],
+    ["12 adet taksit", 12],
+  ])("lê o parcelamento escrito em turco: %s", (texto, value) => {
+    expect(extractPromises(texto, "TRY")).toEqual([{ kind: "installments", value }]);
+  });
+
+  it.each([
+    ["Toplam 1.000 TL 3 taksit", 100000, 3],
+    ["2 bin TL 6 taksit", 200000, 6],
+  ])("o sinal da lira é do número que vem antes: %s", (texto, value, parcelas) => {
+    expect(extractPromises(texto, "TRY")).toEqual([
+      { kind: "price", moeda: "TRY", value },
+      { kind: "installments", value: parcelas },
+    ]);
+  });
+
+  it.each(["500 TL 2 adet", "500 ₺ 3 gün içinde", "500,-TL 1 yıl garantili"])("não lê segundo preço em %s", (texto) => {
+    expect(extractPromises(texto, "TRY")).toEqual([{ kind: "price", moeda: "TRY", value: 50000 }]);
+  });
+
+  it("lê o percentual fracionado e não toma o KDV por desconto", () => {
+    expect(extractPromises("%12,5 indirim", "TRY")).toEqual([{ kind: "discount", value: 12.5 }]);
+    expect(extractPromises("12,5% iskonto", "TRY")).toEqual([{ kind: "discount", value: 12.5 }]);
+    expect(extractPromises("İndirimli fiyata KDV %20 dahildir", "TRY")).toEqual([]);
+    expect(extractPromises("KDV %20 dahil indirimli fiyat", "TRY")).toEqual([]);
+  });
+
+  it.each(["try 3 of these", "İndirim yok, %100 pamuk", "%100 memnuniyet", "1. taksit ödemeniz", "2 taksiden biri", "500 litre", "12 ay garanti"])(
+    "não inventa promessa em %s",
+    (texto) => {
+      expect(extractPromises(texto, "TRY")).toEqual([]);
+    },
+  );
+
   it("veta abaixo do piso, mostra o mínimo em liras e aceita o próprio piso", () => {
     const decidir = (candidate: string) =>
       decidePromise({ candidate, moedaDaOrg: "TRY", table: { minPriceCents: 125000 } });

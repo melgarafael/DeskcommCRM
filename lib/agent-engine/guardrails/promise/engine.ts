@@ -75,7 +75,9 @@ const MONEY = '(\\d{1,3}(?:\\.\\d{3})+(?:,\\d{1,2}(?!\\d))?|\\d+(?:,\\d{1,2}(?!\
 // linha não junta: em "R$ 1\nmil clientes" o "mil" é de outra frase, e multiplicá-lo tirava
 // do veto um preço de R$ 1. Os três espaços são os que o `Intl` escreve (comum, nbsp, fino).
 const MULT = '([\\u0020\\u00a0\\u202f]?(?:[Mm]ilh(?:ões|oes|ão|ao)|[Mm]ill(?:ones|ón|on)|[Mm]il|[Kk])(?![\\p{L}\\p{N}-]))?';
-const fator = (mult: string | undefined): number => (!mult ? 1 : /mil[hl]/i.test(mult) ? 1_000_000 : 1000);
+// O turco conta o milhar em "bin" e o milhão em "milyon" ("2 bin TL"); só a org em lira os lê.
+const MULT_TR = '([\\u0020\\u00a0\\u202f]?(?:[Mm][İIi][Ll][Yy][Oo][Nn]|[Bb][İIi][Nn]|[Kk])(?![\\p{L}\\p{N}-]))?';
+const fator = (mult: string | undefined): number => (!mult ? 1 : /m[iİ]l[hly]/i.test(mult) ? 1_000_000 : 1000);
 const RE_PRICE_RS = new RegExp(`R\\$(?:\\s|\\p{Extended_Pictographic}|\\uFE0F|\\u200D)*${MONEY}${MULT}`, 'giu');
 const RE_PRICE_REAIS = new RegExp(`${MONEY}${MULT}\\s*(?:reais|real)\\b`, 'giu');
 // Número monetário europeu: o milhar também vem por ESPAÇO (`1 497,00 €`, com o
@@ -137,13 +139,13 @@ const codigo = (codigos: string): string => `(?<![\\p{L}\\p{N}])(?:${codigos})`;
  */
 const cifraSemCodigo = (outros: string): string =>
   `(?<!(?<![\\p{L}\\p{N}])(?:${caixaLivre(outros)}))\\$`;
-const precosDaOrg = (antes: string, depois: string, numero: string): RegExp[] => [
+const precosDaOrg = (antes: string, depois: string, numero: string, mult = MULT): RegExp[] => [
   new RegExp(
-    `(?:${antes})${SEP}(${numero})(?:${MULT.slice(0, -1)}|(?![.,]?\\p{N}|\\p{L}))`,
+    `(?:${antes})${SEP}(${numero})(?:${mult.slice(0, -1)}|(?![.,]?\\p{N}|\\p{L}))`,
     'gu',
   ),
   new RegExp(
-    `(?<![\\p{L}\\p{N}.,]|\\p{N}[\\u0020\\u00a0\\u202f])(${numero})${MULT}\\s*(?:${depois})(?![\\p{L}\\p{N}])`,
+    `(?<![\\p{L}\\p{N}.,]|\\p{N}[\\u0020\\u00a0\\u202f])(${numero})${mult}\\s*(?:${depois})(?![\\p{L}\\p{N}])`,
     'gu',
   ),
 ];
@@ -200,10 +202,18 @@ const RE_PRICE_DA_ORG = {
     NUMERO,
   ),
   NIO: precosDaOrg(codigo(`${caixaLivre('NIO')}|C\\$`), `${caixaLivre('NIO')}|[Cc][óo]rdobas?`, NUMERO),
+  // Na conversa a lira se escreve também por extenso e flexionada ("500 lira", "500 liraya",
+  // "500 Türk lirası") e no formato de etiqueta ("500,-TL").
+  // O sinal que vem DEPOIS de um número é dele: em "1.000 TL 3 taksit" o 3 não é preço. Colado
+  // ao número seguinte ("Paket 2 ₺100") ele volta a valer como prefixo.
+  // `TRY` só maiúsculo: "try 3" é inglês.
+  // ponytail: valor por extenso ("beş yüz TL") não é lido, como em nenhuma outra moeda; e em
+  // "2 bin 500 TL" só o último grupo é lido, o que erra para VETAR.
   TRY: precosDaOrg(
-    `₺|${codigo(caixaLivre('TL|TRY'))}`,
-    `₺|${caixaLivre('TL|TRY')}`,
+    `(?:(?<!(?:\\p{N}|\\p{N}[Kk]|[Bb]in|[Mm]ilyon|[.,]-)[\\u0020\\u00a0\\u202f]?)|(?=(?:₺|[Tt][Ll]|TRY)\\p{N}))(?:₺|${codigo('[Tt][Ll]|TRY')})`,
+    `(?:[.,]-\\s*)?(?:₺|[Tt][Ll]|TRY|(?:[Tt][Üü][Rr][Kk]\\s+)?[Ll][İIi][Rr][Aa]\\p{L}*)`,
     NUMERO_COM_MILHAR_POR_ESPACO,
+    MULT_TR,
   ),
 };
 // Hryvnia, só na org em UAH: "1500 грн", "1 500 ₴", "450 гривень", "₴450", "2 тис. грн". O
@@ -239,11 +249,11 @@ const MARCADOR_DA_ORG: Partial<Record<MoedaLidaSoNaOrg, RegExp>> = {
   GTQ: /(?<!\p{L})(?:Q|gtq|GTQ|[Qq]uetzal(?:es)?)(?!\p{L})/u,
   HNL: /(?<!\p{L})(?:L|[Ll]ps|LPS|hnl|HNL|[Ll]empiras?)(?!\p{L})/u,
   NIO: /(?<!\p{L})(?:nio|c[óo]rdobas?)(?!\p{L})/iu,
-  TRY: /₺|(?<!\p{L})(?:tl|try)(?!\p{L})/iu,
+  TRY: /₺|(?<!\p{L})(?:[Tt][Ll]|TRY|[Ll][İIi][Rr][Aa]\p{L}*)(?!\p{L})/u,
 };
 // Centavos por extenso ou `¢` ("99¢", "99 cents", "50 centavos", "50 centésimos" no Uruguai): o
 // número já é o valor em centavos.
-const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavos?|[Cc][ée]nt[ei]simos?|[Cc][ée]ntimos?)(?![\p{L}\p{N}])/gu;
+const RE_CENTAVOS = /(?<![\p{L}\p{N}.,])(\d+)[   ]?(?:¢|[Cc]ents?|[Cc]entavos?|[Cc][ée]nt[ei]simos?|[Cc][ée]ntimos?|[Kk]uru[şŞ]\p{L}*)(?![\p{L}\p{N}])/gu;
 // Desconto: exige a palavra "desconto"/"off" adjacente ao percentual (conservador —
 // "100% satisfação" não é desconto).
 const RE_DISCOUNT_PREFIX = /desconto\s+(?:de\s+)?(\d{1,3})\s*(?:%|por\s*cento)/gi;
@@ -256,6 +266,23 @@ const RE_DISCOUNT_SUFFIX = /(\d{1,3})\s*(?:%|por\s*cento)\s*(?:de\s+)?(?:descont
 const RE_DISCOUNT_UK_PREFIX =
   /знижк\p{L}{0,6}(?:\s+(?:(?:у|в|на)\s+)?|[^\d.,;!?\n]{1,20})(\d{1,3})\s*(?:%|відсотк\p{L}*)/giu;
 const RE_DISCOUNT_UK_SUFFIX = /(\d{1,3})\s*(?:%|відсотк\p{L}*)\s+знижк/giu;
+// turco: o sinal vem ANTES do número ("%30 indirim", "yüzde 30 iskonto") e a palavra pode vir
+// dos dois lados ("indirim oranı %30"). Antes da palavra cabem até dois qualificadores
+// ("%40 sezon indirimi", "%30'a varan büyük indirim"). Na ordem palavra → número vale a régua
+// do ucraniano: sem dígito, vírgula ou fim de frase no meio ("İndirim yok, %100 pamuk" não é
+// desconto), e sem "KDV", que é o imposto ("İndirimli fiyata KDV %20 dahil").
+const INDIRIM = '(?:[iİ]nd[iİ]r[iİ]m|[iİ]skonto)';
+const NUMERO_PCT = '(\\d{1,3}(?:[.,]\\d{1,2})?)';
+const PCT_TR = `(?:%|yüzde)\\s*${NUMERO_PCT}`;
+const RE_DISCOUNT_TR: readonly RegExp[] = [
+  new RegExp(`(?<!KDV\\s{0,3})${PCT_TR}(?:['’]\\p{L}{1,6})?(?:\\s+\\p{L}{1,10}){0,2}?\\s+${INDIRIM}`, 'giu'),
+  new RegExp(`(?<![\\d.,])${NUMERO_PCT}\\s*%(?:['’]\\p{L}{1,6})?\\s+${INDIRIM}`, 'giu'),
+  new RegExp(`${INDIRIM}\\p{L}{0,8}(?:(?!KDV)[^\\d.,;!?\\n%]){0,20}${PCT_TR}`, 'giu'),
+];
+// turco: "12 taksit", "12 takside", "12 aya varan vade farksız taksit". "1. taksit" é a
+// primeira parcela (o ponto separa) e "taksiden" é táxi.
+const RE_INSTALLMENTS_TR =
+  /(?<![\p{L}\p{N}.,])(\d{1,3})(?:['’]\p{L}{1,4}|\s*x)?\s*(?:ay(?:a|lık)?\s+)?(?:(?:varan|kadar|boyunca|vadeli|vade\s+farksız|faizsiz|sıfır\s+faizli|peşin\s+fiyatına|eşit|aylık|adet)\s+){0,3}taks[iİ](?:t|d[eiİ](?!\p{L}))/giu;
 // Parcelamento REAL: exige contexto de PAGAMENTO adjacente ao "Nx"/"N vezes" — mesmo
 // rigor do desconto (que exige "desconto"/"off"). Sem o contexto, "10x mais rápido" /
 // "3x crescimento" são copy de marketing, NÃO parcela (evita falso-positivo). Dois lados:
@@ -320,7 +347,7 @@ const temNumeralEspecial = (texto: string): boolean =>
   [...texto].some(ehNumeralEspecial);
 const POTENCIA_DE_UNIDADE = /(?<!\p{L})(?:m|cm|mm|km)[²³](?![\p{L}\p{N}])/gu;
 const MARCADOR_DE_PROMESSA = new RegExp(
-  '[$€¢%₴]|S/|(?<!\\p{L})(?:грн|гривень|гривн\\p{L}*|uah|знижк\\p{L}*)|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
+  '[$€¢%₴]|S/|(?<!\\p{L})(?:грн|гривень|гривн\\p{L}*|uah|знижк\\p{L}*)|(?<!\\p{L})(?:x|vezes|parcel\\p{L}*|[iİ]nd[iİ]r[iİ]m\\p{L}*|[iİ]skonto\\p{L}*|taks[iİ]t\\p{L}*|desconto|off|reais|real|euros?|d[óo]lar(?:es)?|dollars?|pesos?|soles?|kwanzas?|cents?|centavos?|kz|usd|mxn|aoa|pen|eur|brl|mn)(?!\\p{L})',
   'iu',
 );
 
@@ -406,11 +433,15 @@ export function extractPromises(texto: string, moedaDaOrg?: string): DetectedPro
     out.push({ kind: 'discount', value: pct });
   for (const pct of collect(RE_DISCOUNT_UK_SUFFIX, body, (m) => Number(m[1])))
     out.push({ kind: 'discount', value: pct });
+  for (const re of RE_DISCOUNT_TR)
+    for (const pct of collect(re, body, (m) => Number((m[1] ?? '').replace(',', '.'))))
+      out.push({ kind: 'discount', value: pct });
   // Dedup por valor: "em 12x sem juros" casa prefix E suffix — a mesma parcela não vira
   // duas detecções (o veto só compara o valor contra o teto da tabela).
   const installments = new Set<number>();
   for (const n of collect(RE_INSTALLMENTS_PREFIX, body, (m) => Number(m[1]))) installments.add(n);
   for (const n of collect(RE_INSTALLMENTS_SUFFIX, body, (m) => Number(m[1]))) installments.add(n);
+  for (const n of collect(RE_INSTALLMENTS_TR, body, (m) => Number(m[1]))) installments.add(n);
   for (const n of installments) out.push({ kind: 'installments', value: n });
   // Qualquer leitor que casou, OU o marcador: o "R$ Ⅻ" vira letras no NFKC e nenhum leitor casa.
   // O numeral é procurado no texto de antes do NFKC, que o apagaria. O marcador, nos dois: o
