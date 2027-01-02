@@ -125,4 +125,20 @@ describe("PATCH /api/v1/external-db/connections/:id", () => {
     expect(res.status).toBe(200);
     expect(atualizacoes).toHaveLength(1);
   });
+
+  it("loja pela chave: trocar a chave pede o par inteiro, e username guarda só o fim dela", async () => {
+    const atualizacoes = adminComMotor("woocommerce_api");
+    expect((await editar({ password: "cs_0123456789" })).status).toBe(422);
+    expect((await editar({ database_name: "/../wp-admin" })).status).toBe(422);
+    // Pasta sem barra passa na regra do Oracle: o motor tem de ser lido mesmo assim.
+    expect((await editar({ database_name: "wp-admin" })).status).toBe(422);
+    // O endereço passa pela mesma régua de domínio do cadastro.
+    expect((await editar({ host: "loja exemplo" })).status).toBe(422);
+    expect(atualizacoes).toHaveLength(0);
+
+    const res = await editar({ username: "ck_0123456789", password: "cs_0123456789" });
+    expect(res.status).toBe(200);
+    expect(atualizacoes[0]).toMatchObject({ username: "…3456789", password_encrypted: "\\x01" });
+    expect(JSON.stringify(atualizacoes)).not.toContain("cs_");
+  });
 });

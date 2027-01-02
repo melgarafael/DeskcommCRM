@@ -5276,3 +5276,20 @@ mesmo, com token de verdade) e o pagamento no Polar real.
 - `evidence/cobranca-polar/compra-conta-pronta.png`
 - `evidence/cobranca-polar/compra-assistente-de-inicio.png`
 - `evidence/cobranca-polar/compra-email-ja-tem-conta.png`
+
+## Dados externos › loja WooCommerce pela chave de leitura (2027-01-01)
+
+Medido em `next build` + `next start`, com banco fresco do `baseline.sql`, a tela em ucraniano e uma loja real
+(WordPress com WooCommerce 11.4.2, em HTTPS, chave só de leitura):
+
+- "Tipo de banco" › "Loja WooCommerce (WordPress)" mostra os dois caminhos, e cada um abre os próprios campos.
+- Salvar pela chave testa a loja, e a receita de produtos nasce ligada. A pré-visualização trouxe preço, estoque,
+  quantidade e as variações; o produto em rascunho ficou de fora.
+- A mesma chave recebeu recusa da loja ao tentar criar um produto.
+
+Não medido: a conversa com o agente de IA (sem chave de modelo no ambiente) e loja em hospedagem de terceiros.
+
+- `evidence/loja-woocommerce-pela-chave/0-tela.png`
+- `evidence/loja-woocommerce-pela-chave/1-opcao-mysql.png`
+- `evidence/loja-woocommerce-pela-chave/2-opcao-chave.png`
+- `evidence/loja-woocommerce-pela-chave/3-ligada.png`

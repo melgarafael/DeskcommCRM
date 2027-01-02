@@ -112754,13 +112754,13 @@ begin
     drop constraint if exists external_db_connections_last_test_aviso_valido;
   alter table public.external_db_connections
     add constraint external_db_connections_db_type_valido
-      check (db_type in ('postgres', 'mysql', 'oracle')),
+      check (db_type in ('postgres', 'mysql', 'oracle', 'woocommerce_api')),
     add constraint external_db_connections_last_test_aviso_valido
       check (last_test_aviso is null or char_length(last_test_aviso) <= 500);
 end $$;
 
 comment on column public.external_db_connections.db_type is
-  'Motor do banco externo: postgres | mysql | oracle. Imutável depois de criada (trocar de motor = apagar e criar). Vocabulário espelhado em TipoBanco (lib/external-db/types.ts).';
+  'Motor do banco externo: postgres | mysql | oracle | woocommerce_api (a loja pela chave da API, sem SQL). Imutável depois de criada (trocar de motor = apagar e criar). Vocabulário espelhado em TipoBanco (lib/external-db/types.ts).';
 comment on column public.external_db_connections.last_test_aviso is
   'Aviso (não erro) do último teste bem-sucedido, por exemplo privilégio de escrita no usuário do MySQL. Nulo = nada a avisar.';
 

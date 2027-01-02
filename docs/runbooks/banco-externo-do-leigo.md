@@ -53,6 +53,18 @@ Pontos que valem antes de criar a conexão:
 
 ---
 
+### Loja WooCommerce sem acesso ao banco
+
+Se a hospedagem não libera o MySQL para fora, escolha "Loja WooCommerce (WordPress)" em "Tipo de banco" e, em "Como ligar a loja", marque **"Chave de leitura da loja"**:
+
+1. Na loja, abra WooCommerce › Configurações › Avançado › API REST e crie uma chave com permissão de **Leitura**, com um usuário que administra a loja.
+2. Cole no CRM o endereço da loja (com `https://`), a chave (`ck_…`) e o segredo (`cs_…`).
+3. Ao salvar, o CRM já testa a chave, e a receita "Produtos da loja WooCommerce" nasce ligada. Não há tabela para marcar: os passos 3 e 4 deste guia não se aplicam.
+
+O assistente vê só os **produtos publicados**: preço, situação e quantidade do estoque, e cada variação com o preço e o estoque dela. Páginas, posts e campos de outros plugins (imóveis, veículos) continuam pedindo o acesso ao banco.
+
+---
+
 ## 3. Passo 1 — Ligar o módulo (quem administra o servidor)
 
 Esta etapa é do administrador da **instalação**, não do administrador da empresa. O módulo vem desligado de fábrica.

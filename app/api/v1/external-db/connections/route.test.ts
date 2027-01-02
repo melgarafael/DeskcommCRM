@@ -193,4 +193,35 @@ describe("POST /api/v1/external-db/connections", () => {
     const evento = deps.audit.mock.calls[0]![0] as { metadata: Record<string, unknown> };
     expect(evento.metadata.db_type).toBe("mysql");
   });
+
+  it("loja pela chave: nasce com a receita de produtos ligada e sem a chave à vista", async () => {
+    let inserido: Record<string, unknown> | undefined;
+    deps.admin.mockReturnValue({
+      from: () => ({
+        insert: (payload: Record<string, unknown>) => {
+          inserido = payload;
+          return { select: () => ({ single: async () => ({ data: { id: "c-1", ...payload }, error: null }) }) };
+        },
+      }),
+    });
+    const res = await POST(
+      new NextRequest("http://localhost/api/v1/external-db/connections", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          db_type: "woocommerce_api",
+          label: "Loja",
+          host: "loja.exemplo",
+          database_name: "/",
+          username: "ck_0123456789",
+          password: "cs_0123456789",
+        }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(inserido?.receitas).toEqual([
+      expect.objectContaining({ receita: "woocommerce-produtos", ativa: true, fixos: {} }),
+    ]);
+    expect(JSON.stringify([inserido, deps.audit.mock.calls])).not.toMatch(/ck_|cs_/);
+  });
 });

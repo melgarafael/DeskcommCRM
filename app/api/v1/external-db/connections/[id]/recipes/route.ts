@@ -26,6 +26,7 @@ import { requireRole } from "@/lib/auth/require-role";
 import { atualizarReceitasSchema, ErroDeFixosInvalidos, validarFixosDaReceita, lerReceitasDoBanco } from "@/lib/external-db/receitas/instancias";
 import { primeiroDestinoInvalido } from "@/lib/external-db/receitas/destino-no-banco";
 import { receitaDe } from "@/lib/external-db/receitas/registro";
+import type { MotorReceita } from "@/lib/external-db/receitas/tipos";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -161,7 +162,7 @@ export async function PUT(req: NextRequest, ctx: Ctx): Promise<Response> {
   let receitasIncompativeis = false;
   for (const inst of receitas) {
     const receita = receitaDe(inst.receita);
-    if (receita && !receita.motores.includes(conexao.db_type as "mysql" | "postgres")) {
+    if (receita && !receita.motores.includes(conexao.db_type as MotorReceita)) {
       receitasIncompativeis = true;
     }
   }

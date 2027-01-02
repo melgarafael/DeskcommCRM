@@ -30,13 +30,21 @@ import {
   atualizarConexao,
   conexoesExternasQueryKey,
   criarConexao,
+  testarConexao,
   type ConexaoExternaRow,
 } from "@/hooks/external-db/useConexoesExternas";
 import { useT } from "@/hooks/i18n/useT";
 import { LIMITE_FILTROS, LIMITE_LINHAS, LIMITE_RESPOSTA_BYTES } from "@/lib/external-db/limites";
-import { SERVICE_NAME_ORACLE } from "@/lib/external-db/schemas";
+import { lerEnderecoDaLoja, urlDaLoja } from "@/lib/external-db/loja-woocommerce";
+import {
+  MENSAGEM_CHAVE_DA_LOJA,
+  MENSAGEM_ENDERECO_DA_LOJA,
+  problemaDaChave,
+  SERVICE_NAME_ORACLE,
+} from "@/lib/external-db/schemas";
 
 import { ComoCriarAcesso } from "./ComoCriarAcesso";
+import { CamposDaChave, EscolhaDoCaminho, type CaminhoDaLoja } from "./LigarPelaLoja";
 
 const MODOS_TLS = [
   { valor: "require", rotulo: "Obrigatório (padrão)" },
@@ -60,7 +68,10 @@ const MOTORES = [
   { valor: "mysql", rotulo: "MySQL", porta: 3306 },
   { valor: "oracle", rotulo: "Oracle", porta: 1521 },
 ] as const;
-type Motor = (typeof MOTORES)[number]["valor"];
+/** Os bancos da lista e a loja ligada pela chave da API, que não é banco. */
+type Motor = (typeof MOTORES)[number]["valor"] | "woocommerce_api";
+/** A opção da lista que abre a escolha do caminho (banco do site ou chave da loja). */
+const LOJA = "loja-woocommerce";
 
 /** O tamanho da resposta é gravado em bytes, mas a tela fala em KB. */
 const KB = 1024;
@@ -114,6 +125,13 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
   const [label, setLabel] = useState(conexao?.label ?? "");
   const [host, setHost] = useState(conexao?.host ?? "");
   const [dbType, setDbType] = useState<Motor>(conexao?.db_type ?? "postgres");
+  const [loja, setLoja] = useState(conexao?.db_type === "woocommerce_api");
+  const pelaChave = dbType === "woocommerce_api";
+  const [enderecoDaLoja, setEnderecoDaLoja] = useState(
+    conexao?.db_type === "woocommerce_api" ? urlDaLoja(conexao) : "",
+  );
+  const [chaveDaLoja, setChaveDaLoja] = useState("");
+  const [segredoDaLoja, setSegredoDaLoja] = useState("");
   const [port, setPort] = useState(
     String(conexao?.port ?? (MOTORES.find((m) => m.valor === (conexao?.db_type ?? "postgres"))?.porta ?? 5432)),
   );
@@ -137,17 +155,82 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
   const [erros, setErros] = useState<Record<string, string | undefined>>({});
 
   function trocarMotor(proximo: string) {
+    if (editando) return;
+    setErros({});
+    setLoja(proximo === LOJA);
+    // A chave é o caminho que não depende da hospedagem: vem marcada.
+    if (proximo === LOJA) setDbType("woocommerce_api");
+    else escolherBanco(proximo);
+  }
+
+  function escolherCaminho(caminho: CaminhoDaLoja) {
+    setErros({});
+    if (caminho === "mysql") escolherBanco("mysql");
+    else setDbType("woocommerce_api");
+  }
+
+  function escolherBanco(proximo: string) {
     const novo = MOTORES.find((m) => m.valor === proximo);
-    const antigo = MOTORES.find((m) => m.valor === dbType);
-    if (!novo || !antigo || editando) return;
+    if (!novo) return;
     setDbType(novo.valor);
-    // Só sugere a porta do motor novo se a pessoa ainda não mexeu na do antigo.
-    if (port === String(antigo.porta)) setPort(String(novo.porta));
+    // Só sugere a porta do motor novo se a pessoa ainda não mexeu na sugerida.
+    if (MOTORES.some((m) => port === String(m.porta))) setPort(String(novo.porta));
+  }
+
+  /** A loja pela chave: três campos, e o teste já roda ao salvar. */
+  async function salvarLoja() {
+    const nome = label.trim();
+    const endereco = lerEnderecoDaLoja(enderecoDaLoja);
+    const chave = chaveDaLoja.trim();
+    const segredo = segredoDaLoja.trim();
+    const manterChave = editando && !chave && !segredo;
+    const errado = manterChave ? null : problemaDaChave(chave, segredo);
+    if (!nome || !endereco || errado) {
+      setErros({
+        label: nome ? undefined : t("Obrigatório"),
+        host: endereco ? undefined : t(MENSAGEM_ENDERECO_DA_LOJA),
+        ...(errado ? { [errado]: t(MENSAGEM_CHAVE_DA_LOJA) } : {}),
+      });
+      return;
+    }
+    const credencial = manterChave ? {} : { username: chave, password: segredo };
+    setSalvando(true);
+    try {
+      const salva = conexao
+        ? await atualizarConexao(conexao.id, { label: nome, ...endereco, enabled, ...credencial })
+        : await criarConexao({
+            db_type: "woocommerce_api",
+            label: nome,
+            ...endereco,
+            username: chave,
+            password: segredo,
+            ssl_mode: "verify-full",
+            enabled,
+            max_rows: LIMITE_LINHAS.padrao,
+            max_filters: LIMITE_FILTROS.padrao,
+            max_response_bytes: LIMITE_RESPOSTA_BYTES.padrao,
+            customer_key_column: null,
+            customer_key_kind: null,
+          });
+      // Desativada não é testada: a conexão recusa qualquer leitura.
+      const teste = enabled ? await testarConexao(salva.id).catch(() => null) : null;
+      if (teste?.ok) toast.success(t("A loja respondeu. O assistente já pode consultar os produtos."));
+      else if (teste) toast.error(teste.erro ? t(teste.erro) : t("Não foi possível conectar."));
+      else toast.success(editando ? t("Conexão atualizada.") : t("Conexão criada."));
+      await qc.invalidateQueries({ queryKey: conexoesExternasQueryKey });
+      onOpenChange(false);
+      if (!editando && teste?.ok) router.push(`/app/integracao-dados/${salva.id}`);
+    } catch (err) {
+      showApiError(err);
+    } finally {
+      setSalvando(false);
+    }
   }
 
   async function salvar(evento: React.FormEvent) {
     evento.preventDefault();
     setErros({});
+    if (pelaChave) return salvarLoja();
 
     const parsed = schema.safeParse({
       label,
@@ -265,7 +348,7 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
         <form onSubmit={salvar} className="min-w-0 space-y-4">
           <div className="space-y-2">
             <Label htmlFor="ext-motor">{t("Tipo de banco")}</Label>
-            <Select value={dbType} onValueChange={trocarMotor} disabled={editando}>
+            <Select value={loja ? LOJA : dbType} onValueChange={trocarMotor} disabled={editando}>
               <SelectTrigger id="ext-motor">
                 <SelectValue />
               </SelectTrigger>
@@ -275,8 +358,12 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
                     {m.rotulo}
                   </SelectItem>
                 ))}
+                <SelectItem value={LOJA}>{t("Loja WooCommerce (WordPress)")}</SelectItem>
               </SelectContent>
             </Select>
+            {loja && !editando && (
+              <EscolhaDoCaminho valor={pelaChave ? "woocommerce_api" : "mysql"} onChange={escolherCaminho} />
+            )}
             {editando && (
               <p className="text-xs text-muted-foreground">
                 {t("O tipo de banco não muda depois de criado. Para trocar, apague a conexão e crie outra.")}
@@ -301,6 +388,20 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
             {erros.label && <p className="text-xs text-destructive">{erros.label}</p>}
           </div>
 
+          {pelaChave ? (
+            <CamposDaChave
+              editando={editando}
+              chaveGuardada={conexao?.username ?? null}
+              endereco={enderecoDaLoja}
+              onEndereco={setEnderecoDaLoja}
+              chave={chaveDaLoja}
+              onChave={setChaveDaLoja}
+              segredo={segredoDaLoja}
+              onSegredo={setSegredoDaLoja}
+              erros={erros}
+            />
+          ) : (
+            <>
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2 space-y-2">
               <Label htmlFor="ext-host">{t("Host")}</Label>
@@ -334,7 +435,7 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
               id="ext-database"
               value={database}
               onChange={(e) => setDatabase(e.target.value)}
-              placeholder="outro_crm"
+              placeholder={t("outro_crm")}
             />
             {erros.database_name && (
               <p className="text-xs text-destructive">{erros.database_name}</p>
@@ -381,6 +482,8 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
               </SelectContent>
             </Select>
           </div>
+            </>
+          )}
 
           <div className="flex items-center justify-between rounded-md border p-3">
             <div>
@@ -392,6 +495,8 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
             <Switch id="ext-enabled" checked={enabled} onCheckedChange={setEnabled} />
           </div>
 
+          {!pelaChave && (
+            <>
           <fieldset className="space-y-3 rounded-md border p-3">
             <legend className="px-1 text-sm font-medium">{t("Cliente nas conversas")}</legend>
             <p className="text-xs text-muted-foreground">
@@ -486,6 +591,8 @@ export function FormularioDeConexao({ open, onOpenChange, conexao }: Props) {
               </div>
             </div>
           </fieldset>
+            </>
+          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={salvando}>

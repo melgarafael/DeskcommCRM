@@ -106,7 +106,20 @@ async function resolverConexao(ctx: McpContext, connectionId?: string): Promise<
     .eq("enabled", true)
     .order("label", { ascending: true });
 
-  const conexoes = (data ?? []) as Array<{ id: string; label: string; db_type: string }>;
+  const ativas = (data ?? []) as Array<{ id: string; label: string; db_type: string }>;
+  // A loja ligada pela chave da API não tem tabelas: quem a lê é a receita.
+  const conexoes = ativas.filter((c) => c.db_type !== "woocommerce_api");
+  if (conexoes.length === 0 && ativas.length > 0) {
+    return {
+      ok: false,
+      resposta: {
+        erro: "sem_tabelas",
+        mensagem:
+          "a loja desta empresa está ligada pela chave da API e não tem tabelas para consultar. " +
+          "Para produtos, preço e estoque use crm_consultar_receita.",
+      },
+    };
+  }
   if (conexoes.length === 0) {
     return {
       ok: false,

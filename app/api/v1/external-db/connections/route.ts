@@ -23,6 +23,7 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { cifrarSenha } from "@/lib/external-db/credenciais";
 import { validarHostDeBanco } from "@/lib/external-db/guardas";
+import { receitaDeProdutosDaLoja } from "@/lib/external-db/receitas/instancias";
 import { criarConexaoSchema } from "@/lib/external-db/schemas";
 import { traduzir } from "@/lib/i18n/dicionario";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -130,6 +131,9 @@ export async function POST(req: NextRequest): Promise<Response> {
       ssl_mode: input.ssl_mode,
       enabled: input.enabled,
       source_mode: "list",
+      // Na loja pela chave não há tabela para marcar: escolher esse caminho já é
+      // escolher os produtos, então a receita deles nasce ligada.
+      ...(input.db_type === "woocommerce_api" ? { receitas: [receitaDeProdutosDaLoja()] } : {}),
       max_rows: input.max_rows,
       max_filters: input.max_filters,
       max_response_bytes: input.max_response_bytes,

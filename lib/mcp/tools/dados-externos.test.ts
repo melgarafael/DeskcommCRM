@@ -142,6 +142,13 @@ describe("crm_describe_external_data", () => {
     expect(r.erro).toBe("sem_conexao");
   });
 
+  it("só a loja pela chave: não há tabelas, e a resposta aponta a ferramenta certa", async () => {
+    const ctx = ctxFake([{ id: "a", label: "Loja", db_type: "woocommerce_api" }]);
+    const r = (await crmDescribeExternalData.handler({}, ctx)) as Record<string, unknown>;
+    expect(r.erro).toBe("sem_tabelas");
+    expect(r.mensagem).toContain("crm_consultar_receita");
+  });
+
   it("módulo desligado na hora de abrir o acesso: mensagem própria, não o 'não foi possível' genérico", async () => {
     vi.mocked(abrirAcesso).mockResolvedValue({ ok: false, motivo: "modulo_desligado" });
     const r = (await crmDescribeExternalData.handler({}, ctxFake())) as Record<string, unknown>;

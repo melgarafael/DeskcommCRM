@@ -28,10 +28,19 @@ import {
   type ConexaoExternaRow,
 } from "@/hooks/external-db/useConexoesExternas";
 import { useT } from "@/hooks/i18n/useT";
+import { urlDaLoja } from "@/lib/external-db/loja-woocommerce";
 import { PencilSimple, Plus, PlugsConnected, Trash } from "@/lib/ui/icons";
 
 import { FormularioDeConexao } from "./FormularioDeConexao";
 import { AvisoDoTeste } from "./AvisoDoTeste";
+
+/** Nome próprio de cada motor: não passa por `t()`. */
+const NOME_DO_MOTOR: Record<ConexaoExternaRow["db_type"], string> = {
+  postgres: "PostgreSQL",
+  mysql: "MySQL",
+  oracle: "Oracle",
+  woocommerce_api: "WooCommerce",
+};
 
 interface Props {
   initialData: ConexaoExternaRow[];
@@ -97,7 +106,7 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
         if (resultado.aviso) {
           toast.warning(t("O teste passou, mas há um aviso sobre o usuário deste banco. Veja no cartão da conexão."));
         }
-        if (canWrite && conexao.source_mode === "list" && conexao.sources_count === 0) {
+        if (canWrite && conexao.db_type !== "woocommerce_api" && conexao.source_mode === "list" && conexao.sources_count === 0) {
           // Conexão nova que acabou de passar no teste: o passo que falta é escolher o que o assistente lê.
           router.push(`/app/integracao-dados/${conexao.id}?fontes=1`);
         }
@@ -150,6 +159,9 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
               "Quando o seu outro sistema guarda os dados num banco PostgreSQL ou MySQL, conecte-o aqui e o agente passa a responder com esses dados — pedido, assinatura, matrícula, saldo.",
             )}
           </p>
+          <p className="max-w-md text-sm text-muted-foreground">
+            {t("Tem uma loja WooCommerce? Ligue pelo banco do site ou só com uma chave de leitura da loja.")}
+          </p>
           {canWrite && (
             <Button className="mt-1" onClick={abrirNova}>
               <Plus size={14} aria-hidden className="mr-2" /> {t("Conectar banco de dados")}
@@ -190,18 +202,23 @@ export function ListaDeConexoes({ initialData, canWrite }: Props) {
                 </Link>
                 <EstadoDaConexao conexao={conexao} />
                 <Badge variant="outline">
-                  {conexao.db_type === "mysql" ? "MySQL" : conexao.db_type === "oracle" ? "Oracle" : "PostgreSQL"}
+                  {NOME_DO_MOTOR[conexao.db_type]}
                 </Badge>
               </div>
               <p className="truncate text-sm text-muted-foreground">
-                {conexao.host}:{conexao.port}/{conexao.database_name} · {conexao.username}
+                {conexao.db_type === "woocommerce_api"
+                  ? urlDaLoja(conexao)
+                  : `${conexao.host}:${conexao.port}/${conexao.database_name}`}{" "}
+                · {conexao.username}
               </p>
               {conexao.last_test_ok === false && conexao.last_test_error && (
-                <p className="truncate text-xs text-destructive">{conexao.last_test_error}</p>
+                <p className="truncate text-xs text-destructive">
+                  {conexao.db_type === "woocommerce_api" ? t(conexao.last_test_error) : conexao.last_test_error}
+                </p>
               )}
               <AvisoDoTeste aviso={conexao.last_test_aviso} />
-              <ResumoDasFontes conexao={conexao} canWrite={canWrite} />
-              {!conexao.customer_key_column && (
+              {conexao.db_type !== "woocommerce_api" && <ResumoDasFontes conexao={conexao} canWrite={canWrite} />}
+              {conexao.db_type !== "woocommerce_api" && !conexao.customer_key_column && (
                 <p className="text-xs text-amber-700 dark:text-amber-400">
                   {t(
                     "Nas conversas, o assistente consulta este banco sem limitar ao cliente que está falando. Escolha, em Editar, a coluna que identifica o cliente.",

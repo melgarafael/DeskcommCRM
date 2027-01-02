@@ -20,8 +20,10 @@ import { abrirAcesso } from "@/lib/external-db/acesso";
 import { ehReferenciaExterna } from "@/lib/leads/referencia-externa";
 import { logger } from "@/lib/logger";
 
+import { executarReceitaPronta } from "./executar";
 import { lerReceitasDoBanco } from "./instancias";
 import { receitaDe } from "./registro";
+import type { MotorReceita } from "./tipos";
 
 export type ItemDaReferencia =
   | { ok: true }
@@ -67,7 +69,7 @@ export async function conferirItemDaReferencia(
   let consultou = false;
   let tentou = false;
   for (const conexao of (data ?? []) as { id: string; db_type: string; receitas: unknown }[]) {
-    if (!receita.motores.includes(conexao.db_type as "mysql" | "postgres")) continue;
+    if (!receita.motores.includes(conexao.db_type as MotorReceita)) continue;
     const lida = lerReceitasDoBanco(conexao.receitas);
     if (!lida.ok) continue;
     const instancias = lida.instancias.filter((i) => i.ativa && i.receita === receitaId);
@@ -77,16 +79,13 @@ export async function conferirItemDaReferencia(
     if (!acesso.ok) continue;
     for (const instancia of instancias) {
       try {
-        const { sql, valores } = receita.montar(instancia.fixos, receita.parametrosDaBusca.parse({}), 1, idDoItem);
-        const resultado = await acesso.dialeto.executarReceita(
-          {
-            sql,
-            valores,
-            tabelas: receita.tabelas(instancia.fixos),
-            colunasPorTabela: receita.colunas(instancia.fixos),
-          },
-          { limiteMax: 1 },
-        );
+        const resultado = await executarReceitaPronta(acesso.dialeto, receita, {
+          fixos: instancia.fixos,
+          busca: receita.parametrosDaBusca.parse({}),
+          limite: 1,
+          limiteMax: 1,
+          idDoItem,
+        });
         consultou = true;
         if (resultado.linhas.length > 0) return { ok: true };
       } catch (err) {

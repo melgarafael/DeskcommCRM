@@ -10,7 +10,7 @@
  */
 import type { z } from "zod";
 
-export type MotorReceita = "mysql" | "postgres";
+export type MotorReceita = "mysql" | "postgres" | "woocommerce_api";
 export type FamiliaReceita = "woocommerce" | "wordpress" | "tabela-direta";
 
 export interface DefinicaoDeReceita {
@@ -18,7 +18,7 @@ export interface DefinicaoDeReceita {
   id: string;
   /** Família a que pertence — decide onde o código dela mora. */
   familia: FamiliaReceita;
-  /** Motores em que roda. woocommerce é só MySQL nesta fatia. */
+  /** Motores em que roda. `woocommerce_api` = a API da loja, sem SQL (`dialetos/woocommerce`). */
   motores: MotorReceita[];
   /** Rótulo em português que o admin vê na tela. */
   rotulo: string;

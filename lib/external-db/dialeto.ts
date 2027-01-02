@@ -48,6 +48,14 @@ export interface Dialeto {
     consulta: { sql: string; valores: unknown[]; tabelas: string[]; colunasPorTabela: Record<string, string[]> },
     opcoes: { limiteMax: number },
   ): Promise<ResultadoDeLeitura & { truncado: boolean }>;
+  /**
+   * Só na conexão que NÃO é banco (a loja pela chave da API): responde a receita
+   * sem SQL. Quem consulta receita passa por `receitas/executar.ts`, que escolhe.
+   */
+  consultarPelaApi?(
+    pedido: { receita: string; busca: unknown; limite: number; idDoItem?: string },
+    opcoes: { limiteMax: number },
+  ): Promise<ResultadoDeLeitura & { truncado: boolean }>;
 }
 
 /** O que cada motor sabe fazer; a regra das fontes liberadas é aplicada POR CIMA, uma vez só. */

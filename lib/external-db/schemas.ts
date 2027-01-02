@@ -9,6 +9,12 @@ import { z } from "zod";
 
 import { LIMITE_FILTROS, LIMITE_LINHAS, LIMITE_PADRAO_DA_GRADE, LIMITE_RESPOSTA_BYTES } from "./limites";
 import { fontesSchema, MODOS_DE_FONTES } from "./fontes";
+import {
+  CHAVE_DO_CONSUMIDOR,
+  colunasDaChave,
+  enderecoDaLojaValido,
+  SEGREDO_DO_CONSUMIDOR,
+} from "./loja-woocommerce";
 
 /** Espelha o CHECK de `external_db_connections.ssl_mode` e `ModoTls`. */
 export const MODOS_TLS = ["disable", "prefer", "require", "verify-ca", "verify-full"] as const;
@@ -23,9 +29,9 @@ export const TIPOS_DE_IDENTIFICADOR = ["phone", "email"] as const;
 export type TipoDeIdentificador = (typeof TIPOS_DE_IDENTIFICADOR)[number];
 
 /** Espelha o CHECK de `external_db_connections.db_type` e `TipoBanco`. */
-export const TIPOS_DE_BANCO = ["postgres", "mysql", "oracle"] as const;
+export const TIPOS_DE_BANCO = ["postgres", "mysql", "oracle", "woocommerce_api"] as const;
 /** O que a API aceita CRIAR hoje: todos os motores com driver instalado. */
-export const TIPOS_DE_BANCO_ACEITOS = ["postgres", "mysql", "oracle"] as const;
+export const TIPOS_DE_BANCO_ACEITOS = ["postgres", "mysql", "oracle", "woocommerce_api"] as const;
 
 /**
  * Service name do Oracle aceito no cadastro. O driver lê o texto depois da barra
@@ -35,10 +41,20 @@ export const TIPOS_DE_BANCO_ACEITOS = ["postgres", "mysql", "oracle"] as const;
 export const SERVICE_NAME_ORACLE = /^[A-Za-z0-9][A-Za-z0-9._$#-]{0,127}$/;
 export const MENSAGEM_SERVICE_NAME_ORACLE = "O service name aceita só letras, números e . _ $ # -";
 
+export const MENSAGEM_ENDERECO_DA_LOJA = "Confira o endereço da loja: precisa começar com https://.";
+export const MENSAGEM_CHAVE_DA_LOJA = "A chave começa com ck_ e o segredo com cs_. Copie os dois da loja.";
+
+/** Qual dos dois campos da chave da loja está errado, ou `null`. */
+export function problemaDaChave(chave: string, segredo: string): "username" | "password" | null {
+  if (!CHAVE_DO_CONSUMIDOR.test(chave)) return "username";
+  return SEGREDO_DO_CONSUMIDOR.test(segredo) ? null : "password";
+}
+
 /** Porta padrão de cada motor. */
 export function portaPadraoDoMotor(tipo: (typeof TIPOS_DE_BANCO)[number]): number {
   if (tipo === "mysql") return 3306;
   if (tipo === "oracle") return 1521;
+  if (tipo === "woocommerce_api") return 443;
   return 5432;
 }
 
@@ -107,8 +123,20 @@ export const criarConexaoSchema = z
     if (v.db_type === "oracle" && !SERVICE_NAME_ORACLE.test(v.database_name)) {
       ctx.addIssue({ code: "custom", path: ["database_name"], message: MENSAGEM_SERVICE_NAME_ORACLE });
     }
+    if (v.db_type === "woocommerce_api") {
+      if (!enderecoDaLojaValido({ host: v.host, port: v.port ?? 443, database_name: v.database_name })) {
+        ctx.addIssue({ code: "custom", path: ["host"], message: MENSAGEM_ENDERECO_DA_LOJA });
+      }
+      const erro = problemaDaChave(v.username, v.password);
+      if (erro) ctx.addIssue({ code: "custom", path: [erro], message: MENSAGEM_CHAVE_DA_LOJA });
+    }
   })
-  .transform((v) => ({ ...v, port: v.port ?? portaPadraoDoMotor(v.db_type) }));
+  .transform((v) => ({
+    ...v,
+    port: v.port ?? portaPadraoDoMotor(v.db_type),
+    // A chave inteira não pode morar em `username`, que toda a empresa lê.
+    ...(v.db_type === "woocommerce_api" ? colunasDaChave(v.username, v.password) : {}),
+  }));
 
 /**
  * Atualização parcial. `password` é opcional: ausente = não mexer na senha

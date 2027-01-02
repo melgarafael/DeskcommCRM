@@ -667,3 +667,12 @@ com o destino configurado o negócio nasceu apontando para um item inexistente. 
   `indisponivel`, e o agente passa para a equipe.
 - Os textos que o modelo lê (descrição de `referencia_externa` e a recusa de formato) não trazem
   mais número de exemplo.
+
+## Adendo: a loja pela chave da API (migration 9862)
+
+A receita `woocommerce-produtos` roda também no motor `woocommerce_api`, que não é banco: é a API REST da loja (`/wp-json/wc/v3`), lida com uma chave de leitura. Existe porque nem toda hospedagem libera o MySQL para fora.
+
+- **Um ponto de execução.** `lib/external-db/receitas/executar.ts` escolhe entre o SQL da receita e `consultarPelaApi` do dialeto; a ferramenta do agente, a prévia e a conferência de item passam por ele.
+- **Mesmas colunas**, mais `quantidade` e `variacoes`. Num produto variável, `preco` é o menor entre as variações.
+- **Fontes liberadas não se aplicam**: não há tabela. O alcance é fixo no código (só GET, só produto publicado), e a receita nasce ativa com a conexão. Desligar a receita fecha a leitura.
+- **Credencial**: chave e segredo cifrados juntos; `username` guarda só o fim da chave, porque a view `_safe` o mostra à empresa inteira.

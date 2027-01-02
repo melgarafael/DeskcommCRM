@@ -17,6 +17,7 @@ import { criarDialetoMysql } from "./dialetos/mysql/dialeto";
 import { fecharPoolMysql, fecharTodosOsPoolsMysql, testarConexaoMysql } from "./dialetos/mysql/conexao";
 import { criarDialetoOracle } from "./dialetos/oracle/dialeto";
 import { fecharPoolOracle, fecharTodosOsPoolsOracle, testarConexaoOracle } from "./dialetos/oracle/conexao";
+import { criarDialetoDaLoja, testarLoja } from "./dialetos/woocommerce/dialeto";
 import type { ConexaoExterna, TipoBanco } from "./types";
 
 export type { ResultadoDeTeste };
@@ -61,8 +62,21 @@ const oracle: DriverDeBanco = {
   fecharTodosOsPools: () => fecharTodosOsPoolsOracle(),
 };
 
+/** A loja pela chave da API: cada leitura é um pedido HTTPS, não há pool. */
+const woocommerceApi: DriverDeBanco = {
+  abrirDialeto: (conexao) => criarDialetoDaLoja(conexao),
+  testar: (conexao) => testarLoja(conexao),
+  fecharPool: async () => undefined,
+  fecharTodosOsPools: async () => undefined,
+};
+
 /** Os drivers instalados. */
-const DRIVERS: Partial<Record<TipoBanco, DriverDeBanco>> = { postgres, mysql, oracle };
+const DRIVERS: Partial<Record<TipoBanco, DriverDeBanco>> = {
+  postgres,
+  mysql,
+  oracle,
+  woocommerce_api: woocommerceApi,
+};
 
 function instalados(): DriverDeBanco[] {
   return Object.values(DRIVERS).filter((d): d is DriverDeBanco => d !== undefined);

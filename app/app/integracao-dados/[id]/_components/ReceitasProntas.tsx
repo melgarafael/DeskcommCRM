@@ -9,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { DestinoDoInteresse } from "./DestinoDoInteresse";
 import { toast } from "sonner";
 
@@ -17,6 +16,7 @@ import { previewReceita, salvarReceitas, useReceitasDaConexao } from "@/hooks/ex
 import { randomId } from "@/lib/random-id";
 import { ApiError } from "@/lib/api/types";
 import { useT } from "@/hooks/i18n/useT";
+import { PreviaDaReceita } from "./PreviaDaReceita";
 import { RECEITAS, receitaDe } from "@/lib/external-db/receitas/registro";
 import type { TipoBanco } from "@/lib/external-db/types";
 import {
@@ -55,7 +55,7 @@ import type { DefinicaoDeReceita } from "@/lib/external-db/receitas/tipos";
 
 interface Props {
   connectionId: string;
-  /** Só mostra para conexão mysql. */
+  /** Só mostra para conexão mysql ou para a loja pela chave da API. */
   motor: TipoBanco;
   /** Só o administrador edita; os demais só leem. */
   canWrite: boolean;
@@ -546,6 +546,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
   // aparecem. Uma receita pode ter VÁRIAS instâncias (imóveis e veículos no
   // mesmo site), então a lista NÃO esconde as receitas já cadastradas.
   const opcoes = receitasDisponiveis(motor);
+  const ehLojaPelaChave = motor === "woocommerce_api";
 
   const salvar = async () => {
     if (!canWrite) return;
@@ -864,7 +865,9 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
         ? fixosDoEditor(novoEditor!, PREFIXO_PADRAO, "")
         : ehTabelaDireta
           ? fixosDoEditorTabelaDireta(novoEditorTabelaDireta!)
-          : { prefixo: PREFIXO_PADRAO },
+          : ehLojaPelaChave
+            ? {}
+            : { prefixo: PREFIXO_PADRAO },
       ativa: true,
     };
     setRascunho(nova);
@@ -917,7 +920,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
     }
   };
 
-  if (motor !== "mysql") return null;
+  if (motor !== "mysql" && !ehLojaPelaChave) return null;
   if (opcoes.length === 0 && receitas.length === 0) return null;
 
   // Query falhou: nunca fica em silêncio (Living System, item 1). Mostra mensagem
@@ -949,7 +952,9 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
         {!query.data && <p className="text-sm text-muted-foreground">{t("Carregando receitas…")}</p>}
         {query.data && receitas.length === 0 && canWrite && (
           <p className="text-sm text-muted-foreground">
-            {t("Nenhuma receita cadastrada ainda. Adicione uma para o assistente consultar o banco de origem.")}
+            {ehLojaPelaChave
+              ? t("Nenhuma receita cadastrada ainda. Adicione a de produtos para o assistente consultar a loja.")
+              : t("Nenhuma receita cadastrada ainda. Adicione uma para o assistente consultar o banco de origem.")}
           </p>
         )}
 
@@ -1048,7 +1053,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                       }}
                     />
                   </div>
-                  <div>
+                  {!ehLojaPelaChave && <div>
                     <Label htmlFor={idInputPrefixo} className="text-xs text-muted-foreground">
                       {t("Prefixo das tabelas")}
                     </Label>
@@ -1065,7 +1070,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                     <p className="text-xs text-muted-foreground">
                       {t("O prefixo aparece antes de _posts no banco do WordPress (padrão wp_).")}
                     </p>
-                  </div>
+                  </div>}
                   <DestinoDoInteresse
                     valor={inst.destino_do_interesse}
                     onChange={(destino) => setRascunho({ ...inst, destino_do_interesse: destino })}
@@ -1848,36 +1853,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                     </>
                   )}
                 </div>
-                {preview && preview.instancia.id === inst.id && (
-                  <div className="mt-3 border-t pt-2">
-                    <p className="text-xs text-muted-foreground mb-1">
-                      {t("Pré-visualização (até 5 linhas)")} — {preview.linhas_devolvidas} {preview.linhas_devolvidas === 1 ? t("linha") : t("linhas")}
-                      {preview.truncado ? ` · ${t("truncado")}` : ""}
-                    </p>
-                    <div className="overflow-x-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            {preview.colunas.map((c) => (
-                              <TableCell key={c} className="text-xs font-medium">{c}</TableCell>
-                            ))}
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {preview.linhas.map((linha, i) => (
-                            <TableRow key={i}>
-                              {preview.colunas.map((c) => (
-                                <TableCell key={c} className="text-xs">
-                                  {String(linha[c] ?? "")}
-                                </TableCell>
-                              ))}
-                            </TableRow>
-                          ))}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-                )}
+                {preview && preview.instancia.id === inst.id && <PreviaDaReceita previa={preview} />}
               </Card>
             );
           }
@@ -1887,12 +1863,19 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <p className="text-sm font-medium">
-                    {inst.rotulo || (receita ? t(receita.rotulo) : inst.receita)}
+                    {receita && (!inst.rotulo || inst.rotulo === receita.rotulo)
+                      ? t(receita.rotulo)
+                      : inst.rotulo || inst.receita}
                   </p>
-                  <p className="text-xs text-muted-foreground min-w-0 break-words">{inst.descricao || (receita?.descricao ?? "")}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {t("Prefixo:")} <span className="font-mono">{cols}</span>
+                  <p className="text-xs text-muted-foreground min-w-0 break-words">
+                    {/* A descrição longa é instrução para o agente; para a pessoa vale o resumo. */}
+                    {inst.descricao || t(receita?.resumo ?? receita?.descricao ?? "")}
                   </p>
+                  {!ehLojaPelaChave && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("Prefixo:")} <span className="font-mono">{cols}</span>
+                    </p>
+                  )}
                   {ehWordpress && (
                     <p className="text-xs text-muted-foreground">
                       {t("Tipo de post:")} <span className="font-mono">{postType}</span>
@@ -1972,36 +1955,7 @@ export default function ReceitasProntas({ connectionId, motor, canWrite }: Props
                   )}
                 </div>
               </div>
-              {preview && preview.instancia.id === inst.id && (
-                <div className="mt-3 border-t pt-2">
-                  <p className="text-xs text-muted-foreground mb-1">
-                    {t("Pré-visualização (até 5 linhas)")} — {preview.linhas_devolvidas} {preview.linhas_devolvidas === 1 ? t("linha") : t("linhas")}
-                    {preview.truncado ? ` · ${t("truncado")}` : ""}
-                  </p>
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          {preview.colunas.map((c) => (
-                            <TableCell key={c} className="text-xs font-medium">{c}</TableCell>
-                          ))}
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {preview.linhas.map((linha, i) => (
-                          <TableRow key={i}>
-                            {preview.colunas.map((c) => (
-                              <TableCell key={c} className="text-xs">
-                                {String(linha[c] ?? "")}
-                              </TableCell>
-                            ))}
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </div>
-              )}
+              {preview && preview.instancia.id === inst.id && <PreviaDaReceita previa={preview} />}
             </Card>
           );
         })}

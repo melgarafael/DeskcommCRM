@@ -21,9 +21,13 @@ import { requireRole } from "@/lib/auth/require-role";
 import { cifrarSenha } from "@/lib/external-db/credenciais";
 import { fecharPool } from "@/lib/external-db/drivers";
 import { validarHostDeBanco } from "@/lib/external-db/guardas";
+import { colunasDaChave, enderecoDaLojaValido, PASTA_DA_LOJA } from "@/lib/external-db/loja-woocommerce";
 import {
   atualizarConexaoSchema,
+  MENSAGEM_CHAVE_DA_LOJA,
+  MENSAGEM_ENDERECO_DA_LOJA,
   MENSAGEM_SERVICE_NAME_ORACLE,
+  problemaDaChave,
   SERVICE_NAME_ORACLE,
 } from "@/lib/external-db/schemas";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
@@ -133,9 +137,15 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
 
   const admin = createAdminClient();
 
-  // O schema da edição não traz o motor: a regra do service name do Oracle
-  // confere o motor GRAVADO, e só quando o nome novo não passaria nela.
-  if (input.database_name !== undefined && !SERVICE_NAME_ORACLE.test(input.database_name)) {
+  // O schema da edição não traz o motor: a regra do service name do Oracle e as
+  // da loja WooCommerce conferem o motor GRAVADO, e só quando fazem diferença.
+  let motor: string | undefined;
+  if (
+    input.username !== undefined ||
+    input.password !== undefined ||
+    input.database_name !== undefined ||
+    input.host !== undefined
+  ) {
     const { data: gravada, error: erroDoMotor } = await admin
       .from("external_db_connections")
       .select("db_type")
@@ -145,17 +155,40 @@ export async function PATCH(req: NextRequest, ctx: Ctx): Promise<Response> {
     if (erroDoMotor) {
       return fail("internal_error", "Erro ao atualizar a conexão.", 500, { requestId });
     }
-    if (gravada?.db_type === "oracle") {
-      return fail("validation_failed", t("Campos inválidos."), 422, {
-        requestId,
-        details: { formErrors: [], fieldErrors: { database_name: [MENSAGEM_SERVICE_NAME_ORACLE] } },
-      });
-    }
+    motor = gravada?.db_type;
+  }
+  const campoInvalido = (campo: string, mensagem: string) =>
+    fail("validation_failed", t("Campos inválidos."), 422, {
+      requestId,
+      details: { formErrors: [], fieldErrors: { [campo]: [mensagem] } },
+    });
+  if (
+    motor === "oracle" &&
+    input.database_name !== undefined &&
+    !SERVICE_NAME_ORACLE.test(input.database_name)
+  ) {
+    return campoInvalido("database_name", MENSAGEM_SERVICE_NAME_ORACLE);
   }
 
   const { password, ...campos } = input;
   const patch: Record<string, unknown> = { ...campos };
-  if (password !== undefined) Object.assign(patch, cifrarSenha(password));
+  if (motor === "woocommerce_api") {
+    if (input.database_name !== undefined && !PASTA_DA_LOJA.test(input.database_name)) {
+      return campoInvalido("host", MENSAGEM_ENDERECO_DA_LOJA);
+    }
+    if (input.host !== undefined && !enderecoDaLojaValido({ host: input.host, port: 443, database_name: "/" })) {
+      return campoInvalido("host", MENSAGEM_ENDERECO_DA_LOJA);
+    }
+    if (input.username !== undefined || password !== undefined) {
+      // Chave e segredo são um par: trocar só um deixaria a conexão sem entrar.
+      const errado = problemaDaChave(input.username ?? "", password ?? "");
+      if (errado) return campoInvalido(errado, MENSAGEM_CHAVE_DA_LOJA);
+      const par = colunasDaChave(input.username!, password!);
+      Object.assign(patch, { username: par.username }, cifrarSenha(par.password));
+    }
+  } else if (password !== undefined) {
+    Object.assign(patch, cifrarSenha(password));
+  }
 
   const { data: atualizado, error } = await admin
     .from("external_db_connections")

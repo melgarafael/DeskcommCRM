@@ -117,6 +117,14 @@
       "dot": "blue"
     },
     {
+      "id": "lojaPelaChave",
+      "lane": "nucleo",
+      "label": "dialetos/woocommerce",
+      "sublabel": "a loja pela chave de leitura: GET na API REST, só produto publicado, com estoque e variações",
+      "type": "lib",
+      "dot": "blue"
+    },
+    {
       "id": "dialeto",
       "lane": "nucleo",
       "label": "dialeto.ts",
@@ -278,6 +286,18 @@
     }
   ],
   "edges": [
+    {
+      "id": "eLoja1",
+      "from": "drivers",
+      "to": "lojaPelaChave",
+      "label": "motor woocommerce_api"
+    },
+    {
+      "id": "eLoja2",
+      "from": "lojaPelaChave",
+      "to": "toolReceita",
+      "label": "produtos, preço e estoque"
+    },
     {
       "id": "e1",
       "from": "migration0372",
