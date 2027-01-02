@@ -38,7 +38,7 @@ const FILTROS: { valor: FiltroDeTarefa; rotulo: string }[] = [
   { valor: "minhas_decisoes", rotulo: "Minhas decisões" },
   { valor: "bloqueadas", rotulo: "Bloqueadas" },
   { valor: "em_execucao", rotulo: "Em execução" },
-  { valor: "acompanhando", rotulo: "Acompanhando resultado" },
+  { valor: "acompanhando", rotulo: "Esperando resultado" },
 ];
 
 /** O servidor muda a situação; o quadro só mostra. Por isso não se arrasta. */
@@ -47,7 +47,7 @@ const COLUNAS: { rotulo: string; situacoes: SituacaoDaTarefa[] }[] = [
   { rotulo: "Em execução", situacoes: ["em_execucao"] },
   { rotulo: "Na fila", situacoes: ["na_fila"] },
   { rotulo: "Paradas", situacoes: ["bloqueada", "pausada"] },
-  { rotulo: "Acompanhando resultado", situacoes: ["acompanhando"] },
+  { rotulo: "Esperando resultado", situacoes: ["acompanhando"] },
   { rotulo: "Encerradas", situacoes: ["concluida", "falhou", "cancelada"] },
 ];
 

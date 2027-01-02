@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { apiClient } from "@/lib/api/client";
 import { ApiError } from "@/lib/api/types";
 import { copyToClipboard } from "@/lib/clipboard";
-import { useSystemVersion } from "@/hooks/system/useSystemVersion";
+import { useSystemVersion, type SystemVersion } from "@/hooks/system/useSystemVersion";
 import { markdownParaTextoSimples } from "@/lib/system/changelog";
 import { ehVersaoPublicada, textoDaRodadaDoBanco } from "@/lib/system/update-run";
 import { Button } from "@/components/ui/button";
@@ -606,14 +606,16 @@ export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: 
           )}
         </p>
         <DetalhesTecnicos texto={data.run.log_tail} />
-        <Saida
-          botao={Boolean(data.update_available)}
-          mutate={() => atualizar.mutate()}
-          isPending={atualizar.isPending}
-          erro={erro}
-          texto={t("Para conferir pelo servidor, quem tem acesso pode rodar:")}
-          comando={COMANDO_MANUAL}
-        />
+        {!data.manual_reconciliation_required && (
+          <Saida
+            botao={Boolean(data.update_available)}
+            mutate={() => atualizar.mutate()}
+            isPending={atualizar.isPending}
+            erro={erro}
+            texto={t("Para conferir pelo servidor, quem tem acesso pode rodar:")}
+            comando={COMANDO_MANUAL}
+          />
+        )}
       </Layout>
     );
   }
@@ -637,7 +639,7 @@ export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: 
           {t("Esta instalação preserva alterações próprias sobre a base oficial.")}
         </p>
         {data.update_available && (
-          <p className="mt-2 text-sm">
+          <p className="mt-2 text-sm font-medium">
             {t("Nova versão")} · {semV(data.latest_version)}
           </p>
         )}
@@ -646,6 +648,12 @@ export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: 
             "Concilie as alterações antes de trocar as imagens. A versão publicada não substitui automaticamente esta instalação.",
           )}
         </p>
+        {data.update_available && data.notes ? (
+          <div className="mt-4">
+            <AvisosDaAtualizacao notas={data.notes} versao={versao} />
+            <HistoricoDaAtualizacao notas={data.notes} />
+          </div>
+        ) : null}
       </Layout>
     );
   }
@@ -836,34 +844,7 @@ export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: 
         </p>
       )}
 
-      {/* Os avisos de TODAS as versões da faixa, reunidos e sempre à vista.
-          Nenhum deles entra em `<details>`: esconder o que exige ação manual é
-          exatamente o defeito que esta tela passou a consertar. Cada um diz de
-          que versão veio — num salto de várias, "reconecte o número" sem dizer
-          de qual release não informa o operador, assusta. */}
-      {data.notes?.requires_attention.length ? (
-        <div className="mb-4 rounded-md border border-warning bg-warning-bg p-3 text-sm text-warning-fg">
-          <p className="mb-1 font-medium">⚠️ {t("Requer atenção")}</p>
-          {data.notes.requires_attention.map((aviso) => (
-            <div key={aviso.version} className="mt-2">
-              <p className="font-medium">
-                {t("Da versão")} {aviso.version}:
-              </p>
-              <p className="whitespace-pre-line">{markdownParaTextoSimples(aviso.texto)}</p>
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {data.notes?.complete === false && data.notes.sections.length > 0 && (
-        <p className="mb-4 text-sm text-muted-foreground">
-          {t("Este histórico começa na versão")} {data.notes.sections.at(-1)?.version}{" "}
-          {t("e pode não alcançar a que você tem instalada")} ({versao}) —{" "}
-          {t(
-            "a última parte pode estar cortada. O texto completo está no arquivo CHANGELOG.md do projeto.",
-          )}
-        </p>
-      )}
+      <AvisosDaAtualizacao notas={data.notes} versao={versao} />
 
       {/* O botão fica ANTES do changelog, não depois: com várias versões
           acumuladas ele descia para o fim de uma lista longa, e quem só
@@ -893,33 +874,75 @@ export function UpdatePanel({ enderecoDaEstrela = null }: { enderecoDaEstrela?: 
         </div>
       ) : null}
 
-      {data.notes?.sections.length ? (
-        <div className="mb-6">
-          <p className="mb-2 text-sm font-medium">{t("O que muda")}</p>
-          {data.notes.sections.map((secao, i) => (
-            <div key={secao.version} className="mb-3">
-              {/* A versão-alvo fica aberta; as do meio ficam recolhidas, para a
-                  lista não virar um muro de texto num salto de várias versões.
-                  Só o CORPO é recolhido — o aviso delas já está lá em cima. */}
-              {i === 0 ? (
-                <pre className="font-sans text-sm whitespace-pre-wrap text-muted-foreground">
-                  {markdownParaTextoSimples(secao.body)}
-                </pre>
-              ) : (
-                <details>
-                  <summary className="cursor-pointer text-sm font-medium">
-                    {t("Versão")} {secao.version}
-                  </summary>
-                  <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">
-                    {markdownParaTextoSimples(secao.body)}
-                  </pre>
-                </details>
-              )}
+      <HistoricoDaAtualizacao notas={data.notes} />
+    </Layout>
+  );
+}
+
+function AvisosDaAtualizacao({ notas, versao }: { notas: SystemVersion["notes"]; versao: string }) {
+  const t = useT();
+  return (
+    <>
+      {/* Os avisos de TODAS as versões da faixa, reunidos e sempre à vista.
+          Nenhum deles entra em `<details>`: esconder o que exige ação manual é
+          exatamente o defeito que esta tela passou a consertar. Cada um diz de
+          que versão veio — num salto de várias, "reconecte o número" sem dizer
+          de qual release não informa o operador, assusta. */}
+      {notas?.requires_attention.length ? (
+        <div className="mb-4 rounded-md border border-warning bg-warning-bg p-3 text-sm text-warning-fg">
+          <p className="mb-1 font-medium">⚠️ {t("Requer atenção")}</p>
+          {notas.requires_attention.map((aviso) => (
+            <div key={aviso.version} className="mt-2">
+              <p className="font-medium">
+                {t("Da versão")} {aviso.version}:
+              </p>
+              <p className="whitespace-pre-line">{markdownParaTextoSimples(aviso.texto)}</p>
             </div>
           ))}
         </div>
       ) : null}
-    </Layout>
+
+      {notas?.complete === false && notas.sections.length > 0 && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          {t("Este histórico começa na versão")} {notas.sections.at(-1)?.version}{" "}
+          {t("e pode não alcançar a que você tem instalada")} ({versao}) —{" "}
+          {t(
+            "a última parte pode estar cortada. O texto completo está no arquivo CHANGELOG.md do projeto.",
+          )}
+        </p>
+      )}
+    </>
+  );
+}
+
+function HistoricoDaAtualizacao({ notas }: { notas: SystemVersion["notes"] }) {
+  const t = useT();
+  if (!notas?.sections.length) return null;
+  return (
+    <div className="mb-6">
+      <p className="mb-2 text-sm font-medium">{t("O que muda")}</p>
+      {notas.sections.map((secao, i) => (
+        <div key={secao.version} className="mb-3">
+          {/* A versão-alvo fica aberta; as do meio ficam recolhidas, para a
+              lista não virar um muro de texto num salto de várias versões.
+              Só o CORPO é recolhido — o aviso delas já está lá em cima. */}
+          {i === 0 ? (
+            <pre className="font-sans text-sm whitespace-pre-wrap text-muted-foreground">
+              {markdownParaTextoSimples(secao.body)}
+            </pre>
+          ) : (
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">
+                {t("Versão")} {secao.version}
+              </summary>
+              <pre className="mt-2 font-sans text-sm whitespace-pre-wrap text-muted-foreground">
+                {markdownParaTextoSimples(secao.body)}
+              </pre>
+            </details>
+          )}
+        </div>
+      ))}
+    </div>
   );
 }
 

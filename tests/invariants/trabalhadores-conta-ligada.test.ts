@@ -478,6 +478,25 @@ describe("rotina com o login vencido", () => {
     expect([await estado(id), await avisos(id)]).toEqual(fechado);
   });
 
+  it("mudar o horário ou o fuso da rotina que espera a conta não fecha nem repete o aviso; pausar e ligar de novo limpa", async () => {
+    const { e, conta } = await comConta();
+    const id = await rotina(e);
+    await pool.query("update public.trabalhadores_contas set situacao = 'vencida' where id = $1", [conta]);
+    await bater(id);
+    const aberto = ["ativa/login_vencido", [{ status: "open", title: TITULO }]];
+    expect([await estado(id), await avisos(id)]).toEqual(aberto);
+    const proxima = () => valor<string>("select to_char(proxima_em at time zone fuso, 'HH24:MI') from public.trabalhadores_rotinas where id = $1", [id]);
+    await pool.query("update public.trabalhadores_rotinas set hora = '09:30' where id = $1", [id]);
+    expect([await estado(id), await avisos(id), await proxima()]).toEqual([...aberto, "09:30"]);
+    await pool.query("update public.organizations set timezone = 'America/Manaus' where id = $1", [e.org]);
+    await valor("select public.fn_trabalhadores_agendar('{}')");
+    expect(await valor("select fuso from public.trabalhadores_rotinas where id = $1", [id])).toBe("America/Manaus");
+    expect([await estado(id), await avisos(id), await proxima()]).toEqual([...aberto, "09:30"]);
+    // Controle: pausar e ligar são da pessoa, e o aviso fecha.
+    for (const situacao of ["pausada", "ativa"]) await pool.query("update public.trabalhadores_rotinas set situacao = $2 where id = $1", [id, situacao]);
+    expect([await estado(id), await avisos(id)]).toEqual(["ativa", [{ status: "resolved", title: TITULO }]]);
+  });
+
   it("conectada de novo enquanto a execução antiga rodava: a recusa dela não derruba a ligação nova", async () => {
     const { e, marca } = await comConta();
     await criar(e);

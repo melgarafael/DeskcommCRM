@@ -568,6 +568,23 @@ describe("Detalhe da tarefa", () => {
     }
   });
 
+  it("com um teste pedido, diz que espera por ele; depois, por que o trabalhador voltou", async () => {
+    s.responder(`get ${caminho}/eventos`, { data: eventos() });
+    for (const [situacao, teste, titulo, frase, link] of [
+      ["acompanhando", { situacao: "rodando", momento: "esperando" }, "Esperando o teste terminar.", /continua sozinho quando o resultado sair/, "Acompanhar o teste"],
+      ["na_fila", { situacao: "concluido", momento: "lendo" }, "O teste terminou, e o trabalhador voltou.", /Ele vai ler o resultado/, "Ver o teste"],
+      // Teste que parou não vira resultado.
+      ["na_fila", { situacao: "falhou", momento: "lendo" }, "O teste terminou, e o trabalhador voltou.", /Ele não diz se a mudança é boa/, "Ver o teste"],
+    ] as const) {
+      s.responder(`get ${caminho}`, { data: detalhe({ situacao, teste: { ensaio_id: uuid(61), ...teste } }) });
+      montar(<DetalheDaTarefa id={uuid(1)} />);
+      expect(await screen.findByText(titulo)).toBeTruthy();
+      expect(screen.getByText(frase)).toBeTruthy();
+      expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe(`/app/trabalhadores/ensaios/${uuid(61)}`);
+      cleanup();
+    }
+  });
+
   it("com a conta no limite, diz até quando espera e que continua sozinha", async () => {
     s.responder(`get ${caminho}/eventos`, { data: eventos() });
     s.responder(`get ${caminho}`, { data: detalhe({ situacao: "na_fila", falta: "limite_da_conta", falta_ate: "2027-01-04T18:30:00Z" }) });

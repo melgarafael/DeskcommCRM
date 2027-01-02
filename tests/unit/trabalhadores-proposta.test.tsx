@@ -791,6 +791,19 @@ it("voltar para a proposta relê o estado, mesmo com a resposta anterior ainda n
   await waitFor(() => expect(screen.queryByText("Há um teste em andamento com uma pergunta que não pode piorar.")).toBeNull());
 });
 
+it("avisa que o trabalhador está lendo o teste, e a pessoa continua podendo decidir", async () => {
+  const teste = { ensaio_id: uuid(61), situacao: "concluido" as const, momento: "lendo" as const };
+  servidor.responder(`get ${caminho}`, { data: proposta({ operacao: "agente.alterar", teste_que_volta: teste }) });
+  montar(<PropostaNaTela id={ID} />);
+  expect(await screen.findByText("O trabalhador está lendo o resultado do teste.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Aprovar e aplicar" })).toBeTruthy();
+  cleanup();
+  servidor.responder(`get ${caminho}`, { data: proposta({ operacao: "agente.alterar", situacao: "rejeitada", teste_que_volta: teste }) });
+  montar(<PropostaNaTela id={ID} />);
+  await screen.findByText("Rejeitada");
+  expect(screen.queryByText("O trabalhador está lendo o resultado do teste.")).toBeNull();
+});
+
 describe("o teste antes de aprovar", () => {
   const doAgente = (campos: Parameters<typeof proposta>[0] = {}) =>
     servidor.responder(`get ${caminho}`, { data: proposta({ operacao: "agente.alterar", ...campos }) });
