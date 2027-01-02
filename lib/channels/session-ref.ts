@@ -32,7 +32,13 @@ export type ChannelSessionRef =
    * canal para o widget. Ela é pública por desenho — o que autentica o visitante
    * é o token de sessão, não esta chave.
    */
-  | { provider: "webchat"; webchat_public_key: string };
+  | { provider: "webchat"; webchat_public_key: string }
+  /**
+   * Provedor hospedado de QR (#4917): o id da instância no provedor é o que
+   * identifica a sessão; o token da instância é segredo e fica no ambiente
+   * nesta fatia (F2 o move para credencial cifrada por sessão).
+   */
+  | { provider: "uazapi"; uazapi_instance_id: string };
 
 /**
  * Colunas que um `select` do PostgREST precisa trazer para `resolveSessionRef`
@@ -40,7 +46,7 @@ export type ChannelSessionRef =
  * nomeia coluna de provider, e ela some da feature junto com a decisão.
  */
 export const CHANNEL_SESSION_REF_COLUMNS =
-  "provider, waha_session_name, meta_phone_number_id, zernio_account_id, datafy_phone_number_id, telegram_bot_id, webchat_public_key, twilio_phone_number_sid";
+  "provider, waha_session_name, meta_phone_number_id, zernio_account_id, datafy_phone_number_id, telegram_bot_id, webchat_public_key, twilio_phone_number_sid, uazapi_instance_id";
 
 export function resolveSessionRef(session: ChannelSessionRef): string {
   switch (session.provider) {
@@ -63,6 +69,9 @@ export function resolveSessionRef(session: ChannelSessionRef): string {
     // widget carrega e a rota pública confere contra a linha.
     case "webchat":
       return session.webchat_public_key;
+    // O provedor hospedado endereça pela instância criada e mantida fora da VPS.
+    case "uazapi":
+      return session.uazapi_instance_id;
     // O `accountId` que o provider devolve ao conectar a WABA. NÃO é o
     // phone_number_id da Meta: quem intermedeia guarda o número por dentro e
     // endereça pelo id dele. Mandar o id da Meta aqui responde 404.

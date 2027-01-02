@@ -9,6 +9,7 @@ import { webchatAdapter } from "./adapters/webchat";
 import { wahaAdapter } from "./adapters/waha";
 import { socialAdapter } from "./social/adapter";
 import { twilioAdapter } from "./adapters/twilio";
+import { uazapiAdapter } from "./adapters/uazapi";
 import { zernioAdapter } from "./adapters/zernio";
 import type { ChannelAdapter, ChannelProvider, ProviderDeMensagem } from "./types";
 
@@ -25,6 +26,7 @@ const ADAPTERS: Record<ProviderDeMensagem, ChannelAdapter | null> = {
   telegram: telegramAdapter,
   twilio: twilioAdapter,
   webchat: webchatAdapter,
+  uazapi: uazapiAdapter,
 };
 
 /**
@@ -64,6 +66,7 @@ export type {
   ChannelAdapter,
   ChannelCapabilities,
   ChannelProvider,
+  ChannelQrConnectResult,
   ContatoDoAparelho,
   ProviderDeMensagem,
   OutboundEnvelope,

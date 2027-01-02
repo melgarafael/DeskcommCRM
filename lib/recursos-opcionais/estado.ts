@@ -16,6 +16,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { googleEstaConfigurado } from "@/lib/agenda/google/config";
 import { canalGraphParceiroLigado } from "@/lib/channels/graph-parceiro/credentials";
+import { canalQrHospedadoLigado } from "@/lib/channels/canal-qr-hospedado";
 import { appDaMeta } from "@/lib/channels/meta/app";
 import { emailConfigurado } from "@/lib/email/roteador";
 import { env } from "@/lib/env";
@@ -57,6 +58,7 @@ export async function detectarServidor(): Promise<Record<string, DeteccaoDoServi
       return Boolean(app.appSecret && app.verifyToken);
     }),
     detectar("graph_parceiro", () => canalGraphParceiroLigado()),
+    detectar("whatsapp_qr_hospedado", () => canalQrHospedadoLigado()),
     detectar("voz_whatsapp", () => getWacallsClient() !== null),
     // Serviço de fora do app: configurado não basta, ele precisa responder. Sem o
     // "sem resposta" a lista dizia "Configurado" com toda sala abrindo em erro.

@@ -165,6 +165,9 @@ describe("CONTROLE: os canais que já existiam continuam declarados", () => {
       "twilio",
       // O chat no site (Spec 36) manda texto livre na conversa, sem telefone.
       "webchat",
+      // O provedor hospedado de QR (#4917) entra como canal de mensagem de
+      // WhatsApp; a conversa que ele abre continua `whatsapp`.
+      "uazapi",
     ]);
     for (const provider of PROVIDERS_DE_MENSAGEM) {
       const caps = capabilitiesOf(provider);
