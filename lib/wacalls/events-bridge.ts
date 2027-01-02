@@ -16,7 +16,10 @@ import type pg from 'pg';
 
 import { phoneLookupVariants } from '@/lib/channels/phone-variants';
 import { emitAgentActivityForContact } from '@/lib/leads/agent-activity';
+import { atenderChamadaRecebidaPeloAgente } from '@/lib/wacalls/atendimento-por-agente';
+import { WacallsClient } from '@/lib/wacalls/client';
 import { motivoDaChamadaEmPortugues } from '@/lib/wacalls/motivo-da-chamada';
+import { repositorioDeAtendimento } from '@/lib/wacalls/repositorio-de-atendimento';
 import { motivoDoFimDoPareamento } from '@/lib/wacalls/motivo-do-pareamento';
 import { traduzir } from '@/lib/i18n/dicionario';
 import { preencher } from '@/lib/i18n/idioma-do-aviso';
@@ -29,6 +32,19 @@ export interface WacallsBridgeConfig {
   apiToken: string;
   /** Backoff de reconexão da SSE (ms) — sobe até este teto. */
   maxBackoffMs: number;
+}
+
+export interface DependenciasDaPonte {
+  /**
+   * Encaminha a ligação RECEBIDA ao agente de voz (quando a organização ligou a
+   * opção). Injetável para o teste do fio provar que o evento `incoming` chama
+   * o caminho — e para o worker montar o cliente WaCalls de verdade.
+   */
+  atenderChamadaRecebida?: (args: {
+    organizationId: string;
+    wacallsSessionId: string;
+    wacallsCallId: string;
+  }) => Promise<void>;
 }
 
 export interface WacallsSessionMap {
@@ -619,6 +635,7 @@ export async function despacharEventoWacalls(
   cache: Map<string, WacallsSessionMap>,
   raw: string,
   log: Logger,
+  deps: DependenciasDaPonte = {},
 ): Promise<void> {
   let ev: Record<string, unknown>;
   try {
@@ -721,6 +738,24 @@ export async function despacharEventoWacalls(
           phoneLookupVariants(peerPhone),
         ],
       );
+      // #4290: com a opção da organização ligada, a recebida é aceita pelo
+      // agente de voz ativo em vez de ficar só tocando para um humano. O
+      // próprio caminho decide (opção desligada, sem agente, contato recusado
+      // → não faz nada) e engole as falhas para não derrubar o SSE.
+      if (deps.atenderChamadaRecebida) {
+        try {
+          await deps.atenderChamadaRecebida({
+            organizationId: sess.organizationId,
+            wacallsSessionId: sessionId,
+            wacallsCallId: id,
+          });
+        } catch (err) {
+          log.error('wacalls: encaminhar chamada recebida ao agente falhou', {
+            wacalls_call_id: id,
+            error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
+          });
+        }
+      }
       return;
     }
     case 'auth-state':
@@ -769,6 +804,7 @@ async function pumpSse(
   cache: Map<string, WacallsSessionMap>,
   log: Logger,
   signal: AbortSignal,
+  deps: DependenciasDaPonte,
 ): Promise<void> {
   if (!res.body) return;
   const reader = res.body.getReader();
@@ -786,7 +822,7 @@ async function pumpSse(
         const payload = line.slice(5).trim();
         if (!payload) continue;
         try {
-          await despacharEventoWacalls(pool, cache, payload, log);
+          await despacharEventoWacalls(pool, cache, payload, log, deps);
         } catch (err) {
           log.error('wacalls: evento falhou ao processar', {
             error: (err instanceof Error ? err.message : String(err)).slice(0, 300),
@@ -812,6 +848,25 @@ export async function runVoiceCallsBridgeLoop(
   const cache = new Map<string, WacallsSessionMap>();
   let backoffMs = 1000;
 
+  // Cliente e repositório do atendimento por agente (#4290). O cliente só é
+  // usado quando a organização ligou a opção e o evento é uma recebida; com a
+  // opção desligada (padrão) o caminho é o mesmo de antes.
+  const wacalls = new WacallsClient(cfg.baseUrl, cfg.apiToken);
+  const repositorioDeAtendimentoNoBanco = repositorioDeAtendimento(pool);
+  const deps: DependenciasDaPonte = {
+    atenderChamadaRecebida: async ({ organizationId, wacallsSessionId, wacallsCallId }) => {
+      await atenderChamadaRecebidaPeloAgente({
+        repositorio: repositorioDeAtendimentoNoBanco,
+        acceptCall: (sessionId, callId, clientId) =>
+          wacalls.acceptCall(sessionId, callId, clientId),
+        organizationId,
+        wacallsSessionId,
+        wacallsCallId,
+        log,
+      });
+    },
+  };
+
   while (!signal.aborted) {
     try {
       const res = await fetch(`${cfg.baseUrl}/api/events`, {
@@ -826,7 +881,7 @@ export async function runVoiceCallsBridgeLoop(
       }
       log.info('wacalls: conectado ao stream de eventos', {});
       backoffMs = 1000; // conexão boa — reseta o backoff
-      await pumpSse(res, pool, cache, log, signal);
+      await pumpSse(res, pool, cache, log, signal, deps);
       if (signal.aborted) return;
       log.warn('wacalls: stream de eventos caiu, reconectando', {});
     } catch (err) {

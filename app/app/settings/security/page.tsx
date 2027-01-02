@@ -9,7 +9,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { empresaExigeMfa, politicaDaEmpresa, type PapelMinimoDeMfa } from "@/lib/auth/politica-mfa";
 import { listarDispositivosConfiaveis } from "@/lib/auth/dispositivo-confiavel";
 import { bloqueioDeChamadasLigado } from "@/lib/organizacao/bloqueio-de-chamadas";
+import { agenteAtendeChamadasLigado } from "@/lib/organizacao/agente-atende-chamadas";
 import { BloqueioDeChamadas } from "./_bloqueioDeChamadas";
+import { AgenteAtendeChamadas } from "./_agenteAtendeChamadas";
 import { SecurityClient } from "./_client";
 import { traduzir } from "@/lib/i18n/dicionario";
 
@@ -52,6 +54,7 @@ export default async function SecurityPage() {
   let papelMinimo: PapelMinimoDeMfa = "none";
   let diasDeCarencia = 0;
   let chamadasBloqueadas = false;
+  let agenteAtendeChamadas = false;
   if (org) {
     const { data } = await createAdminClient()
       .from("organizations")
@@ -66,6 +69,7 @@ export default async function SecurityPage() {
     papelMinimo = cfg.papelMinimo ?? (empresaExigeMfa(data?.settings) ? "admin" : "none");
     diasDeCarencia = cfg.diasDeCarencia;
     chamadasBloqueadas = bloqueioDeChamadasLigado(data?.settings);
+    agenteAtendeChamadas = agenteAtendeChamadasLigado(data?.settings);
   }
 
   // A mesma função que o layout usa para decidir o bloqueio — a tela não pode
@@ -101,6 +105,7 @@ export default async function SecurityPage() {
       />
 
       {org?.role === "admin" && <BloqueioDeChamadas ligado={chamadasBloqueadas} />}
+      {org?.role === "admin" && <AgenteAtendeChamadas ligado={agenteAtendeChamadas} />}
     </div>
   );
 }
