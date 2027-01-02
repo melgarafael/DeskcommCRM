@@ -22891,6 +22891,9 @@ export const DICIONARIO: Traducoes = {
   "Site com problemas": { es: "Sitio con problemas" },
   "Site inseguro": { es: "Sitio inseguro" },
   "Site fora do ar": { es: "Sitio fuera del aire" },
+  "Observações (não são defeito e não entram na mensagem)": {
+    es: "Observaciones (no son defectos y no entran en el mensaje)",
+  },
   "O que falta no site": { es: "Lo que falta en el sitio" },
   "O que o site já tem": { es: "Lo que el sitio ya tiene" },
   "WhatsApp": { es: "WhatsApp" },

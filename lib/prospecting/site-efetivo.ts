@@ -18,6 +18,7 @@
 import {
   ehSemSite,
   problemasMedidos,
+  separarObservacoes,
   vereditoPuro,
   type ItemDoRaioX,
   type RaioXDoSite,
@@ -70,7 +71,7 @@ function checklistLido(checklist: RaioXDoSite | undefined, resumo: string | null
  * é aqui que eles deixam de mentir, e a próxima auditoria regrava com a regra
  * nova.
  *
- * Três correções, e só elas (o resto passa byte a byte):
+ * Quatro correções, e só elas (o resto passa byte a byte):
  *
  * 1. `falta-*` sai de `problemas`: item de checklist é melhoria, nunca foi
  *    defeito medido — e `problemas` é o que a copy cita.
@@ -79,10 +80,14 @@ function checklistLido(checklist: RaioXDoSite | undefined, resumo: string | null
  * 3. Medição bloqueada (`http-403/401/406/429/451/503`) e `fora-do-ar` sem
  *    prova (`http_status` nulo e sem `dns-morto`) viram `nao-medido`: o site
  *    pode estar no ar, só não olhamos. Antes congelavam citáveis.
+ * 4. Construtor em domínio próprio e ano do rodapé (`ehObservacao`) saem de
+ *    `problemas` e vão para `observacoes`: são fatos, não defeitos. `site-ruim`
+ *    que só tinha isso volta a `site-ok`.
  */
 export function normalizarVeredito(gravado: SiteEnrichment): SiteEnrichment {
   const checklist = checklistLido(gravado.checklist, gravado.conteudo_resumo);
-  const medidos = problemasMedidos(gravado.problemas);
+  const separados = separarObservacoes(problemasMedidos(gravado.problemas), gravado.final_url);
+  const medidos = separados.problemas;
   const codigoDeBloqueio = medidos.find((p) => /^http-(401|403|406|429|451|503)$/.test(p));
   const semProvaDeQueda =
     gravado.classe === "fora-do-ar" && gravado.http_status === null && !medidos.includes("dns-morto");
@@ -110,7 +115,14 @@ export function normalizarVeredito(gravado: SiteEnrichment): SiteEnrichment {
     problemas.every((p, i) => p === gravado.problemas[i]);
   if (classe === gravado.classe && mesmosProblemas && !mudouChecklist) return gravado;
 
-  return { ...gravado, classe, problemas, checklist };
+  const observacoes = [...(gravado.observacoes ?? []), ...separados.observacoes];
+  return {
+    ...gravado,
+    classe,
+    problemas,
+    ...(observacoes.length > 0 ? { observacoes } : {}),
+    checklist,
+  };
 }
 
 /**

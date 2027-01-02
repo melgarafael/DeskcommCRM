@@ -618,6 +618,8 @@ export const siteEnrichmentSchema = z.object({
   ver: z.literal(1),
   classe: z.enum(["agregador", "sem-site", "site-ok", "site-ruim", "ssl-invalido", "fora-do-ar", "nao-medido"]),
   problemas: z.array(z.string().max(60)).max(20),
+  // Fatos que não são defeito (`ehObservacao`). Opcional: veredito antigo não tem.
+  observacoes: z.array(z.string().max(60)).max(20).optional(),
   checklist: z.object({
     tem: z.array(z.string().max(30)).max(12),
     falta: z.array(z.string().max(30)).max(12),
