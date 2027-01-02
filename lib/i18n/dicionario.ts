@@ -946,6 +946,9 @@ export const DICIONARIO: Traducoes = {
   "Escolha um canal de mensagem não arquivado desta organização.": { es: "Elige un canal de mensajes no archivado de esta organización." },
   // ── IA › Credenciais — o aviso de recurso desligado (#4438) ──────────────
   "Assinatura do ChatGPT": { es: "Suscripción de ChatGPT" },
+  "OpenAI pela assinatura (ChatGPT)": { es: "OpenAI con la suscripción de ChatGPT" },
+  "Provedor personalizado (compatível com OpenAI)": { es: "Proveedor personalizado (compatible con OpenAI)" },
+  "ElevenLabs (voz)": { es: "ElevenLabs (voz)" },
   // A assinatura que NÃO é chave (Google AI Pro / planos do Claude). As frases
   // são as mesmas da tabela `lib/ai/pontos/assinatura-do-consumidor` — a chave
   // da tradução é o literal que a tela usa, inclusive quando ele vem da tabela.

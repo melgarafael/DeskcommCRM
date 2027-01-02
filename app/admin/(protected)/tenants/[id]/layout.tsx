@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import { loadAuthUser } from "@/lib/auth/server";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { CaretLeft } from "@/lib/ui/icons";
@@ -58,8 +59,8 @@ interface TenantLayoutProps {
 export default async function TenantDetailLayout({ children, params }: TenantLayoutProps) {
   // Auth check — outer (protected)/layout.tsx already guards, but we need
   // org data server-side for the header. requirePlatformAdmin is cheap (cached).
-  const { user } = await requirePlatformAdmin();
-  const idioma = normalizarIdioma((user.user_metadata?.locale as string | undefined) ?? null);
+  await requirePlatformAdmin();
+  const idioma = normalizarIdioma((await loadAuthUser())?.idioma);
 
   const { id } = await params;
   const admin = createAdminClient();

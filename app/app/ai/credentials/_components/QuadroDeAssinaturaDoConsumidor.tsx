@@ -40,7 +40,7 @@ export function QuadroDeAssinaturaDoConsumidor({ idioma }: { idioma: Idioma }) {
           {ASSINATURA_DO_CONSUMIDOR.map((linha) => (
             <li key={linha.provider} data-testid={`assinatura-${linha.provider}`}>
               <p className="font-medium">
-                {`${rotuloDoProvedor(linha.provider) ?? linha.provider} — ${traduzir(
+                {`${traduzir(rotuloDoProvedor(linha.provider) ?? linha.provider, idioma)} — ${traduzir(
                   linha.planos,
                   idioma,
                 )}`}

@@ -289,7 +289,7 @@ export function AddCredentialDialog({
                 <SelectGroup>
                   {opcoes.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
-                      {p.rotulo}
+                      {t(p.rotulo)}
                     </SelectItem>
                   ))}
                 </SelectGroup>
@@ -300,7 +300,7 @@ export function AddCredentialDialog({
                       <SelectLabel>{t("Serviços de voz")}</SelectLabel>
                       {PROVEDORES_DE_SERVICO.map((p) => (
                         <SelectItem key={p.id} value={p.id}>
-                          {p.rotulo}
+                          {t(p.rotulo)}
                         </SelectItem>
                       ))}
                     </SelectGroup>

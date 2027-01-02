@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 
 import { loadAuthUser } from "@/lib/auth/server";
@@ -5,11 +6,10 @@ import { getSmtpConfig } from "@/lib/email/config";
 import { transporteEmVigor } from "@/lib/email/roteador";
 import { CATALOGO_DA_INSTALACAO } from "@/lib/instalacao/catalogo";
 import { estadoParaTela } from "@/lib/instalacao/config";
-import { normalizarIdioma } from "@/lib/i18n/idiomas";
 
 import { FormularioDeSmtp } from "./_form";
 
-export const metadata = { title: "E-mail da instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "E-mail da instalação" });
 export const dynamic = "force-dynamic";
 
 /**
@@ -90,7 +90,7 @@ export default async function Page() {
       // O mesmo idioma que a tela de Credenciais usa nos campos iguais a estes:
       // eles são o MESMO componente, e traduzir por caminhos diferentes seria
       // como as duas telas voltariam a divergir.
-      idioma={normalizarIdioma(usuario.locale)}
+      idioma={usuario.idioma}
     />
   );
 }

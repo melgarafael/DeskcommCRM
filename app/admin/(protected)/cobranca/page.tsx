@@ -1,8 +1,10 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 
 import { ModelosDosPlanos } from "@/components/admin/cobranca/ModelosDeIa";
 import { catalogoDaInstalacao, modelosLiberados } from "@/lib/ai/modelos-do-plano/regra";
 import { requirePlatformAdmin } from "@/lib/auth/requirePlatformAdmin";
+import { loadAuthUser } from "@/lib/auth/server";
 import { enderecoDaDocumentacao } from "@/lib/branding";
 import { marcaDaSaida } from "@/lib/branding/saida";
 import { toleranciaDias } from "@/lib/cobranca/configuracao";
@@ -27,7 +29,7 @@ import { PlanosDaInstalacao, type PlanoDaTela } from "./_planos";
 import { ReguaDaCobranca } from "./_regua";
 import { FaixaDoModoDeTeste, VisaoGeral } from "./_visao-geral";
 
-export const metadata = { title: "Cobrança — Admin Plataforma" };
+export const generateMetadata = metadataDoAdmin({ title: "Cobrança — Admin Plataforma" });
 export const dynamic = "force-dynamic";
 
 /**
@@ -45,8 +47,8 @@ export default async function CobrancaPage({
 }: {
   searchParams: Promise<{ aba?: string; pagina?: string; tamanho?: string }>;
 }) {
-  const { user } = await requirePlatformAdmin();
-  const idioma = normalizarIdioma((user.user_metadata?.locale as string | undefined) ?? null);
+  await requirePlatformAdmin();
+  const idioma = normalizarIdioma((await loadAuthUser())?.idioma);
   const t = (texto: string) => traduzir(texto, idioma);
   const admin = createAdminClient();
   if (!(await moduloLigado(admin, "cobranca"))) notFound();

@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { notFound } from "next/navigation";
 
@@ -45,7 +46,7 @@ import { FormularioDeModulosPorEmpresa } from "./_modulos-por-empresa";
 import { FormularioDoMoldeDeIa } from "./_molde-de-ia";
 import { LinhaDaVideochamada } from "./_videochamada";
 
-export const metadata = { title: "Recursos opcionais" };
+export const generateMetadata = metadataDoAdmin({ title: "Recursos opcionais" });
 
 /** Para o que depende do servidor, a voz é "configurado", não "ligado". */
 const ROTULO_NO_SERVIDOR: Record<EstadoDoRecurso, string> = {

@@ -7,6 +7,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AddCredentialDialog } from "./AddCredentialDialog";
 import type { ProvedorComChave } from "@/lib/ai/pontos/provedores";
+import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
+import tr from "@/lib/i18n/traducoes/tr.json";
 
 const api = vi.hoisted(() => ({ post: vi.fn() }));
 /** O `toast` é lido nas asserções: o aviso do provedor da assinatura sai por ele (#2952). */
@@ -31,6 +33,26 @@ function montar(providerInicial?: ProvedorComChave) {
 }
 
 describe("AddCredentialDialog — ajuda ao escolher", () => {
+  it("traduz o provedor embutido sem traduzir o nome enviado pela pessoa", async () => {
+    const nome = "Provedor personalizado (compatível com OpenAI)";
+    api.post.mockReset().mockImplementation((url: string) => Promise.resolve({
+      data: url.endsWith("/credentials/test") ? { ok: true, models: ["modelo"], error: null } : { id: "tr-custom" },
+    }));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <IdiomaProvider locale="tr">
+          <AddCredentialDialog open onOpenChange={() => {}} providerInicial="custom" />
+        </IdiomaProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByRole("combobox")).toHaveTextContent(tr[nome]);
+    fireEvent.change(screen.getByLabelText(tr.Nome), { target: { value: nome } });
+    fireEvent.change(screen.getByLabelText(tr.Chave), { target: { value: "chave-ficticia-123" } });
+    fireEvent.change(screen.getByLabelText(tr["Endereço (base URL)"]), { target: { value: "https://example.test/v1" } });
+    fireEvent.click(screen.getByRole("button", { name: tr["Salvar e validar"] }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/v1/ai/credentials", expect.objectContaining({ provider: "custom", label: nome })));
+    api.post.mockReset();
+  });
   it("mostra quando usar o provedor selecionado (Anthropic por padrão)", () => {
     montar();
     expect(screen.getByText(/padrão recomendado para conversar com o cliente/)).toBeInTheDocument();

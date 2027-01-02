@@ -37,6 +37,7 @@ import {
   type LeadContextMessage,
 } from '../edge/crm/get-lead-context';
 import { applySaveLeadNote } from './lead-notes';
+import { falaDoMotor, type Idioma } from './idioma-do-turno';
 
 /** Knobs da compaction (env COMPACTION_*; defaults conservadores no .env.example). */
 export interface CompactionKnobs {
@@ -115,15 +116,16 @@ function extractJson(text: string): unknown {
  * Todos os campos estruturados são planificados no texto — é o que a regra de cache exige
  * (nunca o transcript integral) e o que carrega compromissos/objeções/estágio ao próximo turno.
  */
-export function renderCompactedSummary(c: CompactionOutput): string {
+export function renderCompactedSummary(c: CompactionOutput, idioma: Idioma = 'pt-BR'): string {
+  const textoDoTurno = (texto: string) => falaDoMotor(texto, idioma === 'tr' ? idioma : 'pt-BR');
   const parts: string[] = [];
   const summary = c.rolling_summary.trim();
   if (summary) parts.push(summary);
-  if (c.stage) parts.push(`Estágio do funil: ${c.stage}.`);
-  if (c.commitments.length > 0) parts.push(`Compromissos: ${c.commitments.join('; ')}.`);
-  if (c.objections.length > 0) parts.push(`Objeções do lead: ${c.objections.join('; ')}.`);
+  if (c.stage) parts.push(textoDoTurno('Estágio do funil: {texto}.').replace('{texto}', () => c.stage!));
+  if (c.commitments.length > 0) parts.push(textoDoTurno('Compromissos: {texto}.').replace('{texto}', () => c.commitments.join('; ')));
+  if (c.objections.length > 0) parts.push(textoDoTurno('Objeções do lead: {texto}.').replace('{texto}', () => c.objections.join('; ')));
   if (c.personal_data.length > 0)
-    parts.push(`Dados pessoais citados: ${c.personal_data.join('; ')}.`);
+    parts.push(textoDoTurno('Dados pessoais citados: {texto}.').replace('{texto}', () => c.personal_data.join('; ')));
   return parts.length > 0 ? parts.join('\n') : '—';
 }
 
@@ -147,12 +149,13 @@ function buildTranscriptMessage(
   context: LeadContext,
   previousSummary: string,
   instruction: string,
+  idioma: Idioma,
 ): string {
   return [
-    '## Resumo acumulado até aqui',
+    falaDoMotor('## Resumo acumulado até aqui', idioma),
     previousSummary.trim() || '—',
     '',
-    '## Conversa a processar (transcript)',
+    falaDoMotor('## Conversa a processar (transcript)', idioma),
     JSON.stringify(context),
     '',
     instruction,
@@ -176,6 +179,7 @@ async function runFlush(
     llmOverride?: LlmResolveOverride;
     modeloDoAmbiente?: true;
     notesIndexMaxTokens: number;
+    idioma: Idioma;
   },
   deps: {
     registry?: ProviderRegistry;
@@ -197,7 +201,12 @@ async function runFlush(
       messages: [
         {
           role: 'user',
-          content: buildTranscriptMessage(args.context, args.previousSummary, FLUSH_INSTRUCTION),
+          content: buildTranscriptMessage(
+            args.context,
+            args.previousSummary,
+            falaDoMotor(FLUSH_INSTRUCTION, args.idioma),
+            args.idioma,
+          ),
         },
       ],
     },
@@ -255,6 +264,7 @@ export async function maybeCompact(
     previousSummary: string;
     knobs: CompactionKnobs & { llmOverride?: LlmResolveOverride; modeloDoAmbiente?: true };
     notesIndexMaxTokens: number;
+    idioma?: Idioma;
   },
   deps: {
     registry?: ProviderRegistry;
@@ -262,6 +272,7 @@ export async function maybeCompact(
     noteSink?: (note: { headline: string; body: string }) => void;
   },
 ): Promise<CompactionOutput | null> {
+  const idioma: Idioma = args.idioma === 'tr' ? args.idioma : 'pt-BR';
   if (args.context.messages.length < args.knobs.triggerMessages) {
     return null;
   }
@@ -279,6 +290,7 @@ export async function maybeCompact(
       ...(args.knobs.llmOverride ? { llmOverride: args.knobs.llmOverride } : {}),
       ...(args.knobs.modeloDoAmbiente ? { modeloDoAmbiente: true as const } : {}),
       notesIndexMaxTokens: args.notesIndexMaxTokens,
+      idioma,
     },
     deps,
   );
@@ -302,7 +314,8 @@ export async function maybeCompact(
           content: buildTranscriptMessage(
             args.context,
             args.previousSummary,
-            COMPACTION_INSTRUCTION,
+            falaDoMotor(COMPACTION_INSTRUCTION, idioma),
+            idioma,
           ),
         },
       ],

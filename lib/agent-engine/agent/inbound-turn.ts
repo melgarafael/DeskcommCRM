@@ -589,6 +589,27 @@ const camposDoRetornoNativo = {
     .describe('contexto curto para o seu run futuro'),
 };
 
+// Só as orientações dos campos mudam de idioma. A validação da escrita continua
+// em applySaveLeadNote. Cada turno recebe seu esquema, sem alterar o de outra empresa.
+export function esquemaDaNotaDoLead(idioma: Idioma) {
+  return z
+    .object({
+      headline: z.string().describe(falaDoMotor('linha curta do índice (sempre visível no prompt)', idioma)),
+      body: z.string().describe(falaDoMotor('corpo completo da nota (lido sob demanda por get_lead_note)', idioma)),
+      supersedes: z
+        .array(z.string())
+        .optional()
+        .describe(falaDoMotor('ids de notas que esta substitui/consolida (vistos no índice de memória)', idioma)),
+    })
+    .passthrough();
+}
+
+function esquemaDaLeituraDaNota(idioma: Idioma) {
+  return z.object({
+    note_id: z.string().describe(falaDoMotor('id da nota (como aparece no índice, entre colchetes)', idioma)),
+  }).passthrough();
+}
+
 /**
  * Superfície ESTÁTICA das tools do agente (description + inputSchema) — parte do
  * prefixo estável de cache (F2-17). Única fonte: o handler monta as tools reais
@@ -704,26 +725,13 @@ export const AGENT_TOOL_DEFS = {
     // Schema LARGO para o SDK (o modelo vê os campos); a validação REAL é a whitelist
     // .strict() + guard de prototype pollution dentro de applySaveLeadNote — campo
     // extra/forjado vira erro de ENSINO ao modelo, nunca exceção do SDK nem strip silencioso.
-    inputSchema: z
-      .object({
-        headline: z.string().describe('linha curta do índice (sempre visível no prompt)'),
-        body: z.string().describe('corpo completo da nota (lido sob demanda por get_lead_note)'),
-        supersedes: z
-          .array(z.string())
-          .optional()
-          .describe('ids de notas que esta substitui/consolida (vistos no índice de memória)'),
-      })
-      .passthrough(),
+    inputSchema: esquemaDaNotaDoLead('pt-BR'),
   },
   get_lead_note: {
     description:
       'Lê o CORPO completo de UMA nota da memória deste lead pelo id (o id aparece no índice de memória, ' +
       'entre colchetes). Use quando a headline no índice não bastar e você precisar do detalhe.',
-    inputSchema: z
-      .object({
-        note_id: z.string().describe('id da nota (como aparece no índice, entre colchetes)'),
-      })
-      .passthrough(),
+    inputSchema: esquemaDaLeituraDaNota('pt-BR'),
   },
   search_knowledge: {
     description:
@@ -2551,6 +2559,7 @@ export interface AgentTurnInput {
   };
   /** monta a abertura APÓS o ritual de leitura (inbound vs. bloco temporal do follow-up). */
   buildOpening: (ritual: {
+    idioma?: Idioma;
     previous: LeadCheckpointRow | null;
     leadState: LeadStateRow | null;
     context: LeadContext;
@@ -4510,6 +4519,7 @@ async function executarTurnoDoAgente(
       { tenantId, leadId: leadId || null, jobId: job?.id },
       {
         context: openingContext.context,
+        idioma: idiomaDaOrg,
         previousSummary: previous?.rolling_summary ?? '',
         // A compactação é o QUARTO call site da mesma regra, e o #151 só cobriu
         // três: ela também pedia o modelo do agente ao provider default da org.
@@ -4553,7 +4563,7 @@ async function executarTurnoDoAgente(
         // honesto; um objeto vazio afirmaria uma avaliação que não aconteceu.
         declaracao: null,
       };
-      effectivePrevious = { ...base, rolling_summary: renderCompactedSummary(compacted) };
+      effectivePrevious = { ...base, rolling_summary: renderCompactedSummary(compacted, idiomaDaOrg) };
       effectiveContext = {
         ...openingContext.context,
         messages: trimTranscriptToBudget(
@@ -6883,6 +6893,7 @@ async function executarTurnoDoAgente(
     // ensino pedindo consolidação, sem gravar (padrão Hermes).
     save_lead_note: tool({
       ...AGENT_TOOL_DEFS.save_lead_note,
+      inputSchema: esquemaDaNotaDoLead(idiomaDaOrg),
       execute: async (raw) => {
         try {
           const res = await applySaveLeadNote(
@@ -6916,6 +6927,7 @@ async function executarTurnoDoAgente(
     // o índice só traz headline). Escopado por (tenant, lead) do closure.
     get_lead_note: tool({
       ...AGENT_TOOL_DEFS.get_lead_note,
+      inputSchema: esquemaDaLeituraDaNota(idiomaDaOrg),
       execute: async ({ note_id }) => {
         try {
           const noteId = note_id.trim();
@@ -8054,6 +8066,7 @@ async function executarTurnoDoAgente(
             agentConfig?.imageVisionEnabled ?? true,
           );
     const openingBase = input.buildOpening({
+      idioma: idiomaDaOrg,
       previous: effectivePrevious,
       leadState,
       context: effectiveContext,

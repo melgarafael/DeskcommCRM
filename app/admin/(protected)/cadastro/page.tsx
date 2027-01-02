@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 
 import { loadAuthUser } from "@/lib/auth/server";
@@ -12,7 +13,7 @@ import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
 import { FormularioDeCadastro } from "./_form";
 import { PedidosPendentes } from "./_pedidos";
 
-export const metadata = { title: "Cadastro na instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "Cadastro na instalação" });
 export const dynamic = "force-dynamic";
 
 /**

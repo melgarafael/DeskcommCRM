@@ -189,7 +189,7 @@ export default async function CredentialsPage() {
           ).replace(
             "{provedores}",
             new Intl.ListFormat(tagDeIdioma(idioma), { type: "disjunction" }).format(
-              PROVEDORES.map((p) => p.rotulo),
+              PROVEDORES.map((p) => traduzir(p.rotulo, idioma)),
             ),
           )}
         </p>

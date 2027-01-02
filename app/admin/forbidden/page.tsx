@@ -1,12 +1,14 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/server";
+import { loadAuthUser } from "@/lib/auth/server";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
-export const metadata = { title: "Acesso negado — Admin Plataforma" };
+export const generateMetadata = metadataDoAdmin({ title: "Acesso negado — Admin Plataforma" });
 
 export default async function AdminForbiddenPage() {
   // Página sem `requirePlatformAdmin()` (é o próprio destino do redirect dele)
@@ -18,7 +20,7 @@ export default async function AdminForbiddenPage() {
     data: { user },
   } = await supabase.auth.getUser();
   const idioma = normalizarIdioma(
-    (user?.user_metadata?.locale as string | undefined) ?? null,
+    (await loadAuthUser())?.idioma ?? (user?.user_metadata?.locale as string | undefined),
   );
 
   // Traduzir o texto não basta: o `<html lang="pt-BR">` do layout raiz só é

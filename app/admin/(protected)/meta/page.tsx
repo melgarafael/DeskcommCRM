@@ -1,3 +1,4 @@
+import { metadataDoAdmin } from "@/app/admin/_metadata";
 import { notFound } from "next/navigation";
 
 import { loadAuthUser } from "@/lib/auth/server";
@@ -8,7 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 import { FormularioDaMeta } from "./_form";
 
-export const metadata = { title: "API Oficial da Meta da instalação" };
+export const generateMetadata = metadataDoAdmin({ title: "API Oficial da Meta da instalação" });
 export const dynamic = "force-dynamic";
 
 /**
