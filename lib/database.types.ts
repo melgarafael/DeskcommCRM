@@ -16524,6 +16524,7 @@ export type Database = {
       };
         Returns: number;
       };
+      fn_nome_do_tipo_semeado: { Args: { p_locale: string; p_slug: string }; Returns: string };
       fn_previa_historico_analise: {
         Args: { p_importacao: string; p_limite: number; p_org: string };
         Returns: Json;
