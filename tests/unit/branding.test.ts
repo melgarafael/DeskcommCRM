@@ -1140,6 +1140,26 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint do SANDBOX do Asaas (`lib/cobranca/provedores/asaas.ts`): a chave `$aact_hmlg_` do dono só funciona aqui, e é com ela que ele testa antes de publicar.",
   },
+  "api.appmax.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint de PRODUÇÃO da API da Appmax (`lib/pagamentos/adaptadores/appmax.ts`): criação e consulta de pedidos/Pix com a credencial da própria empresa (#7541).",
+  },
+  "api.sandboxappmax.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint de SANDBOX da API da Appmax (`lib/pagamentos/adaptadores/appmax.ts`): testes com a credencial de homologação da própria empresa (#7541).",
+  },
+  "auth.appmax.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint de PRODUÇÃO do OAuth2 da Appmax (`lib/pagamentos/adaptadores/appmax.ts`): emissão do token Bearer para a credencial da própria empresa (#7541).",
+  },
+  "auth.sandboxappmax.com.br": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint de SANDBOX do OAuth2 da Appmax (`lib/pagamentos/adaptadores/appmax.ts`): emissão do token Bearer em homologação (#7541).",
+  },
   "cobrancas.api.efipay.com.br": {
     categoria: "FORNECEDOR",
     motivo:
