@@ -1006,3 +1006,50 @@ describe("GET /api/v1/metrics/metas: a venda registrada na meta em valor", () =>
     expect((await ler(dados, SETEMBRO, tabela)).status).toBe(500);
   });
 });
+
+/**
+ * Triagem #7603: aparelho num fuso diferente do da organização (São Paulo).
+ * A janela vem do mês LOCAL do aparelho; uma venda registrada tem de cair em
+ * UM mês só — nunca em dois meses seguidos.
+ */
+describe("triagem #7603: venda registrada com o aparelho em outro fuso", () => {
+  const u = (de: string, ate: string) =>
+    `http://localhost/api/v1/metrics/metas?from=${encodeURIComponent(de)}&to=${encodeURIComponent(ate)}`;
+  function dados(periodos: string[], data: string): Record<string, Linha[]> {
+    return {
+      organizations: [{ id: ORG_ID, timezone: "America/Sao_Paulo" }],
+      crm_metas: periodos.map((p) => meta(p, { indicador: "valor_vendido", alvo: 1_000_00, periodo: p })),
+      crm_pipelines: [],
+      contacts: [{ id: "c1", organization_id: ORG_ID }],
+      crm_leads: [lead("B", { status: "open", closed_at: null, value_cents: 100_00, valor_pelas_vendas: true })],
+      vendas_registradas: [
+        { id: "v1", organization_id: ORG_ID, lead_id: "B", contact_id: "c1", data, valor_cents: 100_00, currency: "BRL", created_by: null },
+      ],
+    };
+  }
+  async function realizado(d: Record<string, Linha[]>, url: string) {
+    permitido();
+    const { client } = fakeSupabase(d);
+    vi.mocked(createClient).mockResolvedValue(client as never);
+    const { data } = await chamar(url);
+    return ((data?.metas ?? []) as Array<{ realizado: number }>).map((m) => m.realizado);
+  }
+
+  it("Manaus (UTC-4): a venda de 01/02 conta em fevereiro e NÃO em janeiro", async () => {
+    const jan = await realizado(dados(["2027-01-01"], "2027-02-01"), u("2027-01-01T00:00:00-04:00", "2027-02-01T00:00:00-04:00"));
+    const fev = await realizado(dados(["2027-02-01"], "2027-02-01"), u("2027-02-01T00:00:00-04:00", "2027-03-01T00:00:00-04:00"));
+    expect({ jan, fev }).toEqual({ jan: [0], fev: [100_00] });
+  });
+
+  it("Lisboa (UTC+0), virada do ano: a venda de 31/12 conta em dezembro e NÃO em janeiro", async () => {
+    const dez = await realizado(dados(["2026-12-01"], "2026-12-31"), u("2026-12-01T00:00:00+00:00", "2027-01-01T00:00:00+00:00"));
+    const jan = await realizado(dados(["2027-01-01"], "2026-12-31"), u("2027-01-01T00:00:00+00:00", "2027-02-01T00:00:00+00:00"));
+    expect({ dez, jan }).toEqual({ dez: [100_00], jan: [0] });
+  });
+
+  it("controle: aparelho em São Paulo, a venda de 31/12 às 22h (dia 31) fica em dezembro", async () => {
+    const dez = await realizado(dados(["2026-12-01"], "2026-12-31"), u("2026-12-01T00:00:00-03:00", "2027-01-01T00:00:00-03:00"));
+    const jan = await realizado(dados(["2027-01-01"], "2026-12-31"), u("2027-01-01T00:00:00-03:00", "2027-02-01T00:00:00-03:00"));
+    expect({ dez, jan }).toEqual({ dez: [100_00], jan: [0] });
+  });
+});

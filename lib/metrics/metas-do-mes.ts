@@ -130,19 +130,29 @@ async function lerVendasDaJanela(
   supabase: SupabaseClient,
   orgId: string,
   janela: { from: string; to: string },
+  periodo: string,
 ): Promise<{ vendas: VendaDaMeta[]; truncado: boolean; erro: string | null }> {
   const { data: org } = await supabase.from("organizations").select("timezone").eq("id", orgId).maybeSingle();
   const dias = datasDaJanela(
     { from: new Date(janela.from), to: new Date(janela.to) },
     fusoUtilizavel(org?.timezone),
   );
+  // A janela do painel é o mês do APARELHO; a venda registrada tem só o dia.
+  // Levados ao fuso da organização, os limites de dois meses seguidos dividiam
+  // um dia quando o aparelho estava em outro fuso, e a venda dele contava nos
+  // dois meses. O dia da venda fica dentro do mês DA META (`periodo`).
+  const fimDoMes = new Date(Date.UTC(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)), 0))
+    .toISOString()
+    .slice(0, 10);
+  const de = dias.de > periodo ? dias.de : periodo;
+  const ate = dias.ate < fimDoMes ? dias.ate : fimDoMes;
   const leitura = await lerPaginado<VendaCrua>((inicio, fim, contar) =>
     supabase
       .from("vendas_registradas")
       .select("lead_id, contact_id, valor_cents, currency, created_by", contar ? { count: "exact" } : undefined)
       .eq("organization_id", orgId)
-      .gte("data", dias.de)
-      .lte("data", dias.ate)
+      .gte("data", de)
+      .lte("data", ate)
       .order("data", { ascending: false })
       .order("id", { ascending: false })
       .range(inicio, fim),
@@ -241,7 +251,7 @@ export async function lerMetasDoMes(entrada: {
 
   const janela = { from: de, to: ate };
   const registradas = metas.some((m) => normalizarIndicador(m.indicador) === "valor_vendido")
-    ? await lerVendasDaJanela(supabase, orgId, janela)
+    ? await lerVendasDaJanela(supabase, orgId, janela, periodo)
     : { vendas: [], truncado: false, erro: null };
   if (registradas.erro) return { ok: false, mensagem: registradas.erro };
 
