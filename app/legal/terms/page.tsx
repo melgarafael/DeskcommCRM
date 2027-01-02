@@ -37,7 +37,10 @@ export default async function TermsPage() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold">{t("1. Quem é quem")}</h2>
         <p>
-          {t("O")} {op.sistema} {t("é um software de código aberto instalado e operado por")}{" "}
+          {t("O {nome} é um software de código aberto instalado e operado por").replace(
+            "{nome}",
+            () => op.sistema,
+          )}{" "}
           <strong>{operador}</strong>
           {op.cnpj ? ` (CNPJ ${op.cnpj})` : ""}, {t("daqui em diante")}{" "}
           <strong>{t("o operador")}</strong>.{" "}
@@ -55,10 +58,9 @@ export default async function TermsPage() {
       <section className="space-y-2">
         <h2 className="text-base font-semibold">{t("2. O que o sistema faz")}</h2>
         <p>
-          {t("O")} {op.sistema}{" "}
           {t(
-            "organiza atendimento e vendas: recebe e envia mensagens pelos canais que o operador conectar, registra contatos e negócios, e permite que agentes de inteligência artificial atendam junto com pessoas, sob as regras que o operador configurar.",
-          )}
+            "O {nome} organiza atendimento e vendas: recebe e envia mensagens pelos canais que o operador conectar, registra contatos e negócios, e permite que agentes de inteligência artificial atendam junto com pessoas, sob as regras que o operador configurar.",
+          ).replace("{nome}", () => op.sistema)}
         </p>
       </section>
 
@@ -75,11 +77,15 @@ export default async function TermsPage() {
         <h2 className="text-base font-semibold">{t("4. Uso aceitável")}</h2>
         <p>{t("Ao usar este sistema, você concorda em não:")}</p>
         <ul className="list-disc space-y-1 pl-5">
-          <li>{t("enviar mensagens não solicitadas em massa, nem burlar pedidos de descadastro;")}</li>
+          <li>
+            {t("enviar mensagens não solicitadas em massa, nem burlar pedidos de descadastro;")}
+          </li>
           <li>{t("usar os dados de clientes para finalidade diferente da que os originou;")}</li>
           <li>{t("tentar acessar dados de outra organização hospedada nesta instalação;")}</li>
           <li>
-            {t("violar os termos dos serviços conectados, como as regras da plataforma de mensagens.")}
+            {t(
+              "violar os termos dos serviços conectados, como as regras da plataforma de mensagens.",
+            )}
           </li>
         </ul>
         <p>
