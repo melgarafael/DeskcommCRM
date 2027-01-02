@@ -21,6 +21,15 @@
  * e pendência aberta (caso, proposta, tarefa). O cliente que escreve no meio da
  * varredura ganha a corrida. A pesquisa de satisfação sai por lá, como no botão.
  *
+ * ## Quem não pode ser encerrado custa pouco
+ *
+ * A varredura recomeça do primeiro id a cada rodada, e a conversa que espera
+ * resposta nossa ou tem pendência aberta continua lá por dias. Por isso a última
+ * mensagem vem na própria leitura da página e as pendências são lidas em lote:
+ * só chama `fecharConversaHandler` quem passou por tudo. Essas leituras são
+ * economia, não a trava: quem decide, sob lock, é a função do banco. A conversa
+ * que FALHA descansa `DESCANSO_MS`, para não falhar e auditar a cada rodada.
+ *
  * ## Ritmo
  *
  * No máximo `TETO_POR_RODADA` encerramentos por rodada, na instalação inteira:
@@ -58,6 +67,14 @@ const PAGINA = 100;
 const TETO_POR_RODADA = 30;
 /** Folga para o teto de 60 s do agendador. */
 const ORCAMENTO_MS = 45_000;
+const DESCANSO_MS = 30 * 60_000;
+
+/**
+ * Até quando (epoch) não tentar de novo a conversa ou a organização que falhou.
+ * Memória do processo de propósito: reiniciar só antecipa uma tentativa.
+ */
+type Descanso = Map<string, number>;
+const descansoDoProcesso: Descanso = new Map();
 
 /**
  * Inscrições que ainda vão falar. `dormente` e `coletando` não ocupam a vaga do
@@ -80,6 +97,10 @@ interface Conversa {
   service_revision: number;
   last_inbound_at: string;
   contato_pessoal: boolean | null;
+  assignee_kind: string | null;
+  current_demanda_id: string | null;
+  /** A última fala, ou vazio. */
+  messages: UltimaMensagem[];
 }
 
 async function organizacoesLigadas(
@@ -107,8 +128,15 @@ async function paginaDeConversas(
 ): Promise<Conversa[]> {
   let consulta = admin
     .from("conversations")
-    .select("id, contact_id, service_revision, last_inbound_at, contato_pessoal")
+    .select(
+      "id, contact_id, service_revision, last_inbound_at, contato_pessoal, assignee_kind, current_demanda_id, messages!messages_conversation_id_fkey(direction, status, sent_at)",
+    )
     .eq("organization_id", orgId)
+    // A última fala de cada conversa. Reação e aviso de sistema não são fala.
+    .eq("messages.organization_id", orgId)
+    .not("messages.type", "in", "(reaction,system)")
+    .order("sent_at", { referencedTable: "messages", ascending: false })
+    .limit(1, { referencedTable: "messages" })
     .in("status", ["open", "pending", "ai_handling"])
     .eq("is_group", false)
     .is("assigned_to_user_id", null)
@@ -124,71 +152,59 @@ async function paginaDeConversas(
   return (data ?? []) as unknown as Conversa[];
 }
 
-/** Contatos e conversas da página que ainda têm algo programado. Erro de leitura sobe. */
-async function comAlgoProgramado(admin: SupabaseClient, orgId: string, pagina: Conversa[]) {
-  const contatos = pagina.map((c) => c.contact_id);
-  const [followups, turnos, agendadas] = await Promise.all([
-    admin
-      .from("followup_enrollments")
-      .select("contact_id")
-      .eq("organization_id", orgId)
-      .in("status", FOLLOWUP_EM_ANDAMENTO)
-      .in("contact_id", contatos),
-    admin
-      .from("job_queue")
-      .select("contact_id")
-      .eq("organization_id", orgId)
-      .in("status", ["pending", "running"])
-      .in("contact_id", contatos),
-    admin
-      .from("mensagens_agendadas")
-      .select("conversation_id")
-      .eq("organization_id", orgId)
-      .eq("status", "agendada")
-      .in(
-        "conversation_id",
-        pagina.map((c) => c.id),
-      ),
-  ]);
-  const erro = followups.error ?? turnos.error ?? agendadas.error;
-  if (erro) throw new Error(`programados: ${erro.message}`);
-  return new Set<string>([
-    ...((followups.data ?? []) as Array<{ contact_id: string }>).map((l) => l.contact_id),
-    ...((turnos.data ?? []) as Array<{ contact_id: string }>).map((l) => l.contact_id),
-    ...((agendadas.data ?? []) as Array<{ conversation_id: string }>).map((l) => l.conversation_id),
-  ]);
-}
+/**
+ * Os contatos, conversas e demandas que seguram o encerramento: o que ainda está
+ * programado e as pendências que a `fn_safe_close_conversation` recusaria. Erro
+ * de leitura sobe.
+ */
+async function oQueSegura(admin: SupabaseClient, orgId: string, conversas: Conversa[]): Promise<Set<string>> {
+  const contatos = conversas.map((c) => c.contact_id);
+  const ids = conversas.map((c) => c.id);
+  const demandas = conversas.flatMap((c) => (c.current_demanda_id ? [c.current_demanda_id] : []));
+  const ler = (tabela: string, coluna: string) =>
+    admin.from(tabela).select(coluna).eq("organization_id", orgId);
 
-/** A última fala da conversa. Reação e aviso de sistema não são fala. */
-async function ultimaMensagem(
-  admin: SupabaseClient,
-  orgId: string,
-  conversationId: string,
-): Promise<UltimaMensagem | null> {
-  const { data, error } = await admin
-    .from("messages")
-    .select("direction, status, sent_at")
-    .eq("organization_id", orgId)
-    .eq("conversation_id", conversationId)
-    .not("type", "in", "(reaction,system)")
-    .order("sent_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (error) throw new Error(`messages: ${error.message}`);
-  return data as UltimaMensagem | null;
+  const leituras = await Promise.all([
+    ler("followup_enrollments", "contact_id").in("status", FOLLOWUP_EM_ANDAMENTO).in("contact_id", contatos),
+    ler("job_queue", "contact_id").in("status", ["pending", "running"]).in("contact_id", contatos),
+    ler("mensagens_agendadas", "conversation_id").eq("status", "agendada").in("conversation_id", ids),
+    ler("agent_cases", "conversation_id")
+      .in("status", ["awaiting_human", "awaiting_lead", "escalated"])
+      .in("conversation_id", ids),
+    ler("crm_proposals", "conversation_id").in("status", ["rascunho", "enviada"]).in("conversation_id", ids),
+    ler("crm_tasks", "contact_id").in("status", ["pending", "in_progress"]).in("contact_id", contatos),
+    ler("demandas", "id")
+      .is("fechada_em", null)
+      .eq("dono_kind", "humano")
+      .not("estado", "in", "(resolvida,encerrada)")
+      .in("id", demandas),
+  ]);
+  const seguram = new Set<string>();
+  for (const { data, error } of leituras) {
+    if (error) throw new Error(`o_que_segura: ${error.message}`);
+    for (const linha of (data ?? []) as unknown as Array<Record<string, string>>) {
+      for (const id of Object.values(linha)) seguram.add(id);
+    }
+  }
+  return seguram;
 }
 
 export async function encerrarInativas(
   admin: SupabaseClient,
   requestId: string,
   agora: Date = new Date(),
+  descanso: Descanso = descansoDoProcesso,
 ): Promise<ResultadoDaInatividade> {
   const inicio = Date.now();
   const r: ResultadoDaInatividade = { organizacoes: 0, examinadas: 0, encerradas: 0, recusadas: 0, falhas: 0 };
   const acabou = () => r.encerradas >= TETO_POR_RODADA || Date.now() - inicio > ORCAMENTO_MS;
 
+  for (const [id, ate] of descanso) if (ate <= agora.getTime()) descanso.delete(id);
+  const descansar = (id: string) => descanso.set(id, agora.getTime() + DESCANSO_MS);
+
   for (const org of await organizacoesLigadas(admin)) {
     if (acabou()) break;
+    if (descanso.has(org.id)) continue;
     r.organizacoes++;
     try {
       const comRetorno = await contatosComRetornoVivo(admin, org.id);
@@ -197,15 +213,21 @@ export async function encerrarInativas(
         const pagina: Conversa[] = await paginaDeConversas(admin, org.id, org.config, depoisDe, agora);
         if (pagina.length === 0) break;
         depoisDe = pagina[pagina.length - 1]!.id;
-        const programados = await comAlgoProgramado(admin, org.id, pagina);
+        r.examinadas += pagina.length;
+        const inativas = pagina.filter(
+          (c) =>
+            c.contato_pessoal !== true &&
+            c.assignee_kind !== "user" &&
+            !comRetorno.has(c.contact_id) &&
+            !descanso.has(c.id) &&
+            clienteInativo(c.messages[0] ?? null, org.config, agora),
+        );
+        const seguram = inativas.length > 0 ? await oQueSegura(admin, org.id, inativas) : new Set<string>();
 
-        for (const c of pagina) {
+        for (const c of inativas) {
           if (acabou()) break;
-          r.examinadas++;
-          if (c.contato_pessoal === true || comRetorno.has(c.contact_id)) continue;
-          if (programados.has(c.contact_id) || programados.has(c.id)) continue;
+          if ([c.id, c.contact_id, c.current_demanda_id].some((id) => id !== null && seguram.has(id))) continue;
           try {
-            if (!clienteInativo(await ultimaMensagem(admin, org.id, c.id), org.config, agora)) continue;
             const { already_closed } = await fecharConversaHandler(
               admin,
               {
@@ -230,6 +252,7 @@ export async function encerrarInativas(
               continue;
             }
             r.falhas++;
+            descansar(c.id);
             logger.error("[encerrar-inatividade] conversa não encerrada", {
               organization_id: org.id,
               conversation_id: c.id,
@@ -243,6 +266,7 @@ export async function encerrarInativas(
     } catch (err) {
       // Uma organização com erro não segura as outras.
       r.falhas++;
+      descansar(org.id);
       logger.error("[encerrar-inatividade] organização não varrida", {
         organization_id: org.id,
         error: err instanceof Error ? err.message : String(err),
