@@ -11,7 +11,7 @@ import { useLocaleDeData } from "@/hooks/i18n/useLocaleDeData";
 
 import { useT } from "@/hooks/i18n/useT";
 
-import { addDays, format, startOfDay, startOfMonth, startOfWeek } from "date-fns";
+import { addDays, format, startOfMonth, startOfWeek } from "date-fns";
 import * as React from "react";
 
 import { AvisoDaConexaoGoogle } from "./_components/AvisoDaConexaoGoogle";
@@ -36,7 +36,7 @@ import { duracaoEscolhidaValida } from "@/lib/agenda/duracao-escolhida";
 import { erroComNomeDoResponsavel } from "@/lib/agenda/erro-de-responsavel";
 import { ancoraAoFecharPainel } from "@/lib/agenda/ancora-depois-de-marcar";
 import { ancoraLocalDoDia } from "@/lib/agenda/semana-semente";
-import { dataDeParede, diaLocalISO, partesNoFuso } from "@/lib/agenda/fuso";
+import { dataDeParede, diaLocalISO, instanteDe, partesNoFuso } from "@/lib/agenda/fuso";
 import { ApiError } from "@/lib/api/types";
 import { janelaDoMesVisivel } from "@/lib/agenda/janela-do-mes-visivel";
 import type { EscolhaDaCamada } from "@/lib/agenda/preferencia-da-camada";
@@ -479,6 +479,13 @@ export function AgendaClient({
    */
   const [ancora, setAncora] = React.useState(() => ancoraLocalDoDia(hojeNaOrganizacao));
 
+  function mostrarDiaMarcado(instante: string | null) {
+    const destino = ancoraAoFecharPainel(instante, (quando) =>
+      ancoraLocalDoDia(diaLocalISO(quando, fusoDaAgenda)),
+    );
+    if (destino) setAncora(destino);
+  }
+
   // AS PESSOAS SÃO REAIS, e vêm da lista MÍNIMA da agenda — `/api/v1/agenda/pessoas`
   // (`ROTA_DA_LISTA_DE_PESSOAS`, `lib/agenda/lista-de-pessoas.ts`), papel mínimo
   // `agent` e só id/nome. Com a trilha de cor derivada do `user_id`.
@@ -600,8 +607,15 @@ export function AgendaClient({
   // do mês vizinho que ela mostra.
   const recorteDaGrade = React.useMemo(() => {
     const { de, ate } = recorteDaGradeDe(visao, ancora);
-    return { de: de.toISOString(), ate: ate.toISOString() };
-  }, [visao, ancora]);
+    // Grid dates are calendar labels. Resolve each midnight in the organization's
+    // time zone independently, since the offset can change during the week.
+    const inicioNaAgenda = (dia: Date) =>
+      instanteDe(
+        { ano: dia.getFullYear(), mes: dia.getMonth() + 1, dia: dia.getDate() },
+        fusoDaAgenda,
+      ).toISOString();
+    return { de: inicioNaAgenda(de), ate: inicioNaAgenda(ate) };
+  }, [visao, ancora, fusoDaAgenda]);
 
   // A JANELA DA CAMADA "Datas dos negócios" (#3221): os dias que a grade
   // desenha, na mesma leitura das colunas dela. A âncora já é o dia da
@@ -1085,8 +1099,7 @@ export function AgendaClient({
             // compromisso recém-criado, que quase sempre é de outra semana.
             // ⚠️ O relato que puxou isto NÃO se confirmou (ver o módulo). O que
             // sustenta é a simetria com o caso do botão, esse sim relatado.
-            const destino = ancoraAoFecharPainel(marcadoEm, startOfDay);
-            if (destino) setAncora(destino);
+            mostrarDiaMarcado(marcadoEm);
             setMarcadoEm(null);
           }
         }}
@@ -1608,14 +1621,8 @@ export function AgendaClient({
                 // setembro), e a grade abre na semana corrente. Voltar para uma
                 // grade que não mostra o que acabou de nascer é o mesmo "nada
                 // acontece" com um passo a mais.
-                //
-                // Por isso a âncora vai junto: fecha o painel E leva a grade até
-                // o dia do compromisso. `startOfDay` porque a âncora é o DIA de
-                // referência da visão — mandar o instante exato funcionaria por
-                // acidente na visão de semana e escolheria a hora errada na de
-                // dia.
                 onVerNaAgenda={(instante) => {
-                  setAncora(startOfDay(new Date(instante)));
+                  mostrarDiaMarcado(instante);
                   // Este botão fecha sem passar pelo `onOpenChange`, que é quem zera
                   // `marcadoEm`. Sem zerar aqui, a próxima abertura fechada sem
                   // marcar leria a marcação antiga e levaria para a conversa.
@@ -1822,7 +1829,7 @@ export function AgendaClient({
           numa semana, "total do dia" seria uma linha por dia e o resumo deixaria
           de responder a pergunta que o painel existe para responder. */}
       {visao === "dia" && tiposIniciais.some((tipo) => tipo.servicoColetivo) ? (
-        <PainelDoDia dia={diaLocalISO(ancora, fusoDaAgenda)} fuso={fusoDaAgenda} />
+        <PainelDoDia dia={janelaDaCamada.de} fuso={fusoDaAgenda} />
       ) : null}
       {/* A GRADE INTERATIVA — clicar num bloco livre marca ali, arrastar um card
           remarca. Toda a fiação (a consulta de horários da janela desenhada, a
