@@ -3,8 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
 import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 
-import { oQueFaltaParaComecar } from "../contas";
-import type { CategoriaDeAchado, Funcao, ModoDeLeitura, SituacaoDoAchado } from "../contratos";
+import { contasDaEmpresa, oQueFaltaParaComecar } from "../contas";
+import type { CategoriaDeAchado, Funcao, Modalidade, ModoDeLeitura, Programa, SituacaoDoAchado } from "../contratos";
 import { conversasAoAlcance, recorteDe, type Recorte } from "../ferramentas/alcance";
 import { ferramentasDaExecucao } from "../perfis";
 import type { MonitoramentoDoAchado } from "../respostas";
@@ -290,27 +290,34 @@ const PASSAGEIRO = new Set<string | null | undefined>([null, undefined, "anterio
 
 /** O canal e o funil de cada rotina que consegue entregar análise. A que parte de um evento olha só o cliente dele: não vigia. */
 async function rotinasQueAnalisam(admin: SupabaseClient, orgId: string): Promise<Recorte[]> {
-  const [rotinas, equipe] = await Promise.all([
+  const [rotinas, equipe, contas] = await Promise.all([
     ler<Parameters<typeof impedimento>[2][]>(
       "rotinas ligadas",
       admin
         .from("trabalhadores_rotinas").select("id, situacao, motivo_pausa, criada_por, trabalhador_id, parametros")
         .eq("organization_id", orgId).eq("situacao", "ativa").eq("gatilho", "horario").eq("tipo", "investigar"),
     ),
-    ler<{ id: string; funcoes: Funcao[]; ferramentas: string[] | null }[]>(
+    ler<{ id: string; funcoes: Funcao[]; ferramentas: string[] | null; programa: Programa; modalidade: Modalidade }[]>(
       "equipe",
-      admin.from("trabalhadores_equipe").select("id, funcoes, ferramentas").eq("organization_id", orgId).is("arquivado_em", null),
+      admin.from("trabalhadores_equipe").select("id, funcoes, ferramentas, programa, modalidade").eq("organization_id", orgId).is("arquivado_em", null),
     ),
+    contasDaEmpresa(admin, orgId),
   ]);
   if (rotinas.length === 0) return [];
   const faltas = await oQueFaltaParaComecar(admin, orgId, equipe.map((t) => t.id));
-  const podem = new Map(
-    equipe.filter((t) => PASSAGEIRO.has(faltas.get(t.id)?.falta)).map((t) => [t.id, ferramentasDaExecucao(t.funcoes, t.ferramentas, null)]),
-  );
-  const haAnalista = [...podem.values()].some((f) => f.includes("trabalho_entregar_analise"));
-  const queAnalisam = rotinas.filter(({ trabalhador_id }) => {
-    const dele = podem.get(trabalhador_id) ?? [];
-    return dele.includes("trabalho_entregar_analise") || (haAnalista && dele.includes("trabalho_delegar"));
+  const prontos = equipe
+    .filter((t) => PASSAGEIRO.has(faltas.get(t.id)?.falta))
+    .map((t) => ({ ...t, usa: ferramentasDaExecucao(t.funcoes, t.ferramentas, null) }));
+  const queAnalisam = rotinas.filter(({ trabalhador_id, criada_por }) => {
+    // A conta só serve às tarefas de quem a ligou, e a rotina trabalha em nome de quem a criou.
+    const podem = prontos.filter(
+      (t) => t.modalidade !== "conta" || contas.some((c) => c.modalidade === "conta" && c.programa === t.programa && c.titular === criada_por),
+    );
+    const dele = podem.find((t) => t.id === trabalhador_id)?.usa ?? [];
+    return (
+      dele.includes("trabalho_entregar_analise") ||
+      (dele.includes("trabalho_delegar") && podem.some((t) => t.usa.includes("trabalho_entregar_analise")))
+    );
   });
   const impedidas = await Promise.all(queAnalisam.map((r) => impedimento(admin, orgId, r)));
   return queAnalisam.filter((_, i) => PASSAGEIRO.has(impedidas[i])).map((r) => recorteDaLinha(r));

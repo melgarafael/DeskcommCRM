@@ -1804,6 +1804,9 @@ describe("ver e agir", () => {
       expect(await vigia()).toBe(true);
       expect(await com("trabalhadores_contas", conta, "valida_ate", DENTRO, null)).toBe(false);
       expect(await com("trabalhadores_contas", conta, "situacao", "limite_atingido", "conectada")).toBe(true);
+      // A conta ligada é de outra pessoa: a rotina de quem a criou não roda nela.
+      expect(await com("trabalhadores_contas", conta, "titular", await membro(c.e.org), c.e.autor)).toBe(false);
+      expect(await vigia()).toBe(true);
     });
   });
 });

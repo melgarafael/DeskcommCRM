@@ -50,7 +50,7 @@ const O_QUE_FAZER = {
   houve_resposta_depois: "houve resposta depois do período desta análise; retire o achado",
   ja_tem_proximo_passo: "já existe tarefa, horário marcado ou sequência de retorno para este cliente; retire o achado",
   sem_transferencia: "esta conversa não foi passada para uma pessoa; retire o achado",
-  monitorado_inexistente: "este id não é de um achado em monitoramento que esta tarefa alcança; use os de em_monitoramento, em trabalho_conversas_proximas",
+  monitorado_inexistente: "este id não é de um achado em monitoramento que esta tarefa alcança; use os de em_monitoramento, que trabalho_conversas_proximas devolve com listas: true",
   monitorado_repetido: "responda uma vez só sobre cada achado em monitoramento",
   sem_prova_nova: "para dizer que apareceu de novo, cite mensagem que chegou depois do que as análises dele já leram; se não há, ponha o id em monitorados_que_nao_apareceram",
   monitorado_de_outra_categoria: "o achado que traz de volta um monitorado precisa ter a mesma categoria dele",
