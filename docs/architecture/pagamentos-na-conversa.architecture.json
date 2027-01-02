@@ -40,7 +40,7 @@
       "lane": "tela",
       "col": 1,
       "type": "frontend",
-      "label": "Configurações › Receber pagamentos — só admin: chave do Asaas, o que está pronto, Conferir agora, desconectar"
+      "label": "Configurações › Receber pagamentos — só admin: Asaas ou Pagar.me, chave, o que está pronto, Conferir agora, desconectar"
     },
     {
       "id": "cobrar",
@@ -138,7 +138,7 @@
       "lane": "gateway",
       "col": 4,
       "type": "external",
-      "label": "Asaas da empresa — cliente, cobrança Pix, link, código e aviso; o dinheiro cai lá, nunca no CRM"
+      "label": "Gateway da empresa (Asaas ou Pagar.me) — cliente, cobrança Pix, link (só Asaas), código e aviso; o dinheiro cai lá, nunca no CRM"
     },
     {
       "id": "quem_cobra",

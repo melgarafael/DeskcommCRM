@@ -123,17 +123,31 @@ export const TEXTOS_PAGAMENTOS = {
     es: "El medio de pago no permitió cancelar. El cobro sigue vigente.",
     en: "The payment provider didn't allow the cancellation. The charge is still valid.",
   },
+  "O Pagar.me não aceitou esta chave. Confira se copiou a chave secreta inteira (começa com sk_) e se a conta não limita os endereços IP que podem usá-la.": {
+    es: "Pagar.me no aceptó esta clave. Revisa si copiaste la clave secreta completa (empieza con sk_) y si la cuenta no limita las direcciones IP que pueden usarla.",
+    en: "Pagar.me didn't accept this key. Check that you copied the whole secret key (it starts with sk_) and that the account doesn't restrict which IP addresses can use it.",
+  },
+  "Meio de pagamento": { es: "Medio de pago", en: "Payment provider" },
+  "Chave secreta do Pagar.me": { es: "Clave secreta de Pagar.me", en: "Pagar.me secret key" },
+  "No Pagar.me, abra Desenvolvimento › Chaves, copie a chave secreta e cole aqui. Ela fica guardada cifrada.": {
+    es: "En Pagar.me, abre Desenvolvimento › Chaves, copia la clave secreta y pégala aquí. Se guarda cifrada.",
+    en: "In Pagar.me, open Desenvolvimento › Chaves, copy the secret key and paste it here. It is stored encrypted.",
+  },
+  "O Pagar.me só aceita o cadastro do aviso pelo painel. Lá, abra Webhooks, crie um com autenticação por usuário e senha e copie os valores abaixo. Eles só aparecem agora.": {
+    es: "Pagar.me solo acepta registrar el aviso desde su panel. Allí, abre Webhooks, crea uno con autenticación por usuario y contraseña y copia los valores de abajo. Solo aparecen ahora.",
+    en: "Pagar.me only accepts registering the notice in its dashboard. There, open Webhooks, create one with username and password authentication and copy the values below. They are only shown now.",
+  },
   "O Asaas não aceitou esta chave. Confira se copiou a chave de API inteira (começa com $aact_).": {
     es: "Asaas no aceptó esta clave. Revisa si copiaste la clave de API completa (empieza con $aact_).",
     en: "Asaas didn't accept this key. Check that you copied the whole API key (it starts with $aact_).",
   },
-  "Esta chave do Asaas não tem permissão para cobrar. Gere uma chave nova no Asaas, em Integrações › Chaves de API.": {
-    es: "Esta clave de Asaas no tiene permiso para cobrar. Genera una clave nueva en Asaas, en Integrações › Chaves de API.",
-    en: "This Asaas key isn't allowed to charge. Create a new key in Asaas, under Integrações › Chaves de API.",
+  "Esta chave do {meio} não tem permissão para cobrar. Gere uma chave nova no {meio}.": {
+    es: "Esta clave de {meio} no tiene permiso para cobrar. Genera una clave nueva en {meio}.",
+    en: "This {meio} key isn't allowed to charge. Create a new key in {meio}.",
   },
-  "O Asaas não respondeu. Tente de novo em alguns minutos.": {
-    es: "Asaas no respondió. Inténtalo de nuevo en unos minutos.",
-    en: "Asaas didn't respond. Try again in a few minutes.",
+  "O {meio} não respondeu. Tente de novo em alguns minutos.": {
+    es: "{meio} no respondió. Inténtalo de nuevo en unos minutos.",
+    en: "{meio} didn't respond. Try again in a few minutes.",
   },
   "Informe o meio de pagamento e a chave de API.": {
     es: "Indica el medio de pago y la clave de API.",
@@ -279,13 +293,13 @@ export const TEXTOS_PAGAMENTOS = {
     es: "Registrado. Todavía no se recibió ningún aviso.",
     en: "Registered. No notice received yet.",
   },
-  "Falta cadastrar o aviso no painel do Asaas. Se você já cadastrou, espere o primeiro pagamento: conferir de novo gera valores novos, e os antigos param de valer.": {
-    es: "Falta registrar el aviso en el panel de Asaas. Si ya lo registraste, espera el primer pago: verificar de nuevo genera valores nuevos, y los anteriores dejan de valer.",
-    en: "The notice still has to be registered in the Asaas dashboard. If you already did it, wait for the first payment: checking again creates new values, and the old ones stop working.",
+  "Falta cadastrar o aviso no painel do {meio}. Se você já cadastrou, espere o primeiro pagamento: conferir de novo gera valores novos, e os antigos param de valer.": {
+    es: "Falta registrar el aviso en el panel de {meio}. Si ya lo registraste, espera el primer pago: verificar de nuevo genera valores nuevos, y los anteriores dejan de valer.",
+    en: "The notice still has to be registered in the {meio} dashboard. If you already did it, wait for the first payment: checking again creates new values, and the old ones stop working.",
   },
-  "O Asaas ainda não está avisando este sistema. Enquanto isso, os pagamentos aparecem com atraso.": {
-    es: "Asaas todavía no está avisando a este sistema. Mientras tanto, los pagos aparecen con retraso.",
-    en: "Asaas isn't notifying this system yet. Until then, payments show up with a delay.",
+  "O {meio} ainda não está avisando este sistema. Enquanto isso, os pagamentos aparecem com atraso.": {
+    es: "{meio} todavía no está avisando a este sistema. Mientras tanto, los pagos aparecen con retraso.",
+    en: "{meio} isn't notifying this system yet. Until then, payments show up with a delay.",
   },
   "Conta de teste: nenhum pagamento é real. Para cobrar de verdade, cole a chave da sua conta de produção.": {
     es: "Cuenta de prueba: ningún pago es real. Para cobrar de verdad, pega la clave de tu cuenta de producción.",
@@ -327,9 +341,9 @@ export const TEXTOS_PAGAMENTOS = {
     es: "Cambiar la clave o la cuenta",
     en: "Replace the key or the account",
   },
-  "Conectar o Asaas": {
-    es: "Conectar Asaas",
-    en: "Connect Asaas",
+  "Conectar o {meio}": {
+    es: "Conectar {meio}",
+    en: "Connect {meio}",
   },
   "Em uso: {conta}, chave terminada em {final}.": {
     es: "En uso: {conta}, clave terminada en {final}.",
@@ -339,9 +353,9 @@ export const TEXTOS_PAGAMENTOS = {
     es: "En Asaas, abre Integrações › Chaves de API, crea una clave y pégala aquí. Se guarda cifrada.",
     en: "In Asaas, open Integrações › Chaves de API, create a key and paste it here. It is stored encrypted.",
   },
-  "Abrir o Asaas": {
-    es: "Abrir Asaas",
-    en: "Open Asaas",
+  "Abrir o {meio}": {
+    es: "Abrir {meio}",
+    en: "Open {meio}",
   },
   "Desconectar a conta": {
     es: "Desconectar la cuenta",
@@ -371,9 +385,9 @@ export const TEXTOS_PAGAMENTOS = {
     es: "Eventos",
     en: "Events",
   },
-  "Falta um passo no Asaas": {
-    es: "Falta un paso en Asaas",
-    en: "One step left in Asaas",
+  "Falta um passo no {meio}": {
+    es: "Falta un paso en {meio}",
+    en: "One step left in {meio}",
   },
   "O Asaas não deixou cadastrar o aviso sozinho. Lá, abra Integrações › Webhooks, crie um aviso e copie os três valores abaixo. Eles só aparecem agora.": {
     es: "Asaas no permitió registrar el aviso automáticamente. Allí, abre Integrações › Webhooks, crea un aviso y copia los tres valores de abajo. Solo aparecen ahora.",

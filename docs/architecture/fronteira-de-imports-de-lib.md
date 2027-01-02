@@ -100,6 +100,7 @@ aparece aqui porque o nome da pasta não é o do módulo.
 | arquivo | pasta | motivo |
 |---|---|---|
 | `lib/pagamentos/adaptadores/asaas.ts` | `cobranca` | validador puro de CPF/CNPJ do pagador (`cobranca/documento`) |
+| `lib/pagamentos/adaptadores/pagarme.ts` | `cobranca` | validador puro de CPF/CNPJ do pagador (`cobranca/documento`) |
 | `lib/pagamentos/pix-da-empresa.ts` | `cobranca` | o mesmo validador puro, para a chave Pix que é um CNPJ |
 
 ### Registro de handlers do event-log

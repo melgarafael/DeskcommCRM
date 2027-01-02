@@ -290,6 +290,8 @@ describe("scrubMessage — chaves dos provedores de cobrança (spec cobrança §
     ["sk", "live", "Fak3Ch4v3Stripe"].join("_"),
     ["rk", "test", "Fak3Restrita99"].join("_"),
     ["pk", "test", "Fak3Publica00"].join("_"),
+    // Pagar.me de produção: sem `live` nem `test`.
+    ["sk", "Fak3ChaveDoPagarme0"].join("_"),
     ["whsec", "Fak3SegredoDoWebhook"].join("_"),
     "$" + ["aact", "prod", "000MzkwODA2MWY2+OGM3/MWRlMDU2NWM3MzJlNzZmNGZhZGY6OjAwMDAw=="].join("_"),
     "$" + ["aact", "hmlg", "000MzkwODA2MWY2OGM3MWRlMDU2NWM3MzJlNzZmNGZhZGY6OjAwMDAw"].join("_"),

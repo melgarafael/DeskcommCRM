@@ -141,12 +141,12 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
 
   const { data: contatoLido, error: erroDoContato } = await admin
     .from("contacts")
-    .select("id, name, display_name, is_anonymized")
+    .select("id, name, display_name, phone_number, is_anonymized")
     .eq("organization_id", p.organizationId)
     .eq("id", p.contactId)
     .maybeSingle();
   if (erroDoContato) throw new FalhaDaCobranca("contato ilegível", erroDoContato.code);
-  const contato = contatoLido as { name: string | null; display_name: string | null; is_anonymized: boolean } | null;
+  const contato = contatoLido as { name: string | null; display_name: string | null; phone_number: string | null; is_anonymized: boolean } | null;
   if (!contato || contato.is_anonymized) return { ok: false, motivo: "contato_indisponivel" };
 
   let leadId = p.leadId;
@@ -186,7 +186,7 @@ export async function criarCobranca(admin: SupabaseClient, p: PedidoDaCobranca):
   if (erroDoDia) throw new FalhaDaCobranca("cobranças do dia ilegíveis", erroDoDia.code);
   if ((doDia ?? 0) >= MAXIMO_POR_CONTATO_NO_DIA) return { ok: false, motivo: "limite_do_dia" };
 
-  const pagador = { contatoRef: p.contactId, nome: nomeDoContato(contato) ?? "Cliente", documento: p.documento };
+  const pagador = { contatoRef: p.contactId, nome: nomeDoContato(contato) ?? "Cliente", documento: p.documento, telefone: contato.phone_number };
   try {
     const falta = via.conta ? await via.conta.instrumento.faltaDoPagador(via.conta.aberta.ctx, pagador) : null;
     if (falta) return { ok: false, motivo: falta === "documento" ? "falta_documento" : "documento_invalido" };

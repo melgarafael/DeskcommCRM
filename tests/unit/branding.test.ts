@@ -1130,6 +1130,21 @@ const HOSTS_DECLARADOS: Record<string, EntradaDeHost> = {
     motivo:
       "endpoint de PRODUÇÃO da API do Asaas (`lib/cobranca/provedores/asaas.ts`): Pix e boleto recorrentes com que o DONO da instalação cobra as empresas dele, com a chave da conta Asaas DELE. Destino do request, não marca.",
   },
+  "api.pagar.me": {
+    categoria: "FORNECEDOR",
+    motivo:
+      "endpoint da API do Pagar.me (`lib/pagamentos/adaptadores/pagarme.ts`), o mesmo para teste e produção: é por onde a EMPRESA cobra os clientes dela, com a chave da conta dela (ADR-0009). Destino do request, não marca.",
+  },
+  "id.pagar.me": {
+    categoria: "CONSOLE",
+    motivo:
+      "painel do Pagar.me (`app/app/settings/pagamentos/_client.tsx`): é onde a empresa copia a chave da conta dela. Só link que a pessoa abre; o produto nunca chama este host.",
+  },
+  "pagar.me": {
+    categoria: "AMOSTRA",
+    motivo:
+      "não é endereço: é o NOME do meio de pagamento, Pagar.me, que a varredura lê como host. Aparece nas frases da tela Receber pagamentos e nos comentários do adaptador; nunca é chamado.",
+  },
   "www.asaas.com": {
     categoria: "CONSOLE",
     motivo:
@@ -1642,6 +1657,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // comparada no HTML para detectar endereço/mapa — nunca chamada por causa
       // desta regra, nunca exibida.
       "google.com",
+      // Decisão escrita (ADR-0009): painel do Pagar.me, mesmo caso de `www.asaas.com`.
+      "id.pagar.me",
       // Decisão escrita (spec 24, auditoria de site): marca agregador e conta
       // como link social no raio-X — nunca chamada, nunca exibida (a tela mostra
       // o rótulo traduzido).
@@ -1677,6 +1694,8 @@ describe("catraca de host de terceiro no código que embarca", () => {
       // que o texto aponte. O produto não fala com o host — quem abre o link é a pessoa
       // — e o endereço é do Google, não nosso. Crescimento escrito, como a regra pede.
       "myaccount.google.com",
+      // Decisão escrita (ADR-0009): é o nome do meio de pagamento, não um endereço.
+      "pagar.me",
       "partners.tiendanube.com",
       "platform.deepseek.com",
       "platform.openai.com",

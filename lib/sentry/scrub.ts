@@ -279,6 +279,8 @@ function mascarar<T>(input: T, op: Escrita<T>): T {
   // ter `+`, `/`, `=` e `:` no meio — cortar no primeiro deles vazaria o
   // resto). Também ANTES de CPF e telefone, pelo mesmo motivo da chave acima.
   t = op.trocar(t, /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}/g, "[CHAVE]");
+  // Pagar.me: a de produção não diz o ambiente (`sk_<letras e números>`).
+  t = op.trocar(t, /\b[sp]k_[A-Za-z0-9]{12,}/g, "[CHAVE]");
   t = op.trocar(t, /\bwhsec_[\w+/=]{8,}/g, "[CHAVE]");
   t = op.trocar(t, /\$aact_[\w+/=:-]{8,}/g, "[CHAVE]");
   // E-mail antes dos números, para o telefone não comer dígito de dentro do
