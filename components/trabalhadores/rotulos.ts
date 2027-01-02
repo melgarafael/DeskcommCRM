@@ -81,7 +81,7 @@ export const SITUACAO_DA_TAREFA: Record<SituacaoDaTarefa, string> = {
   em_revisao: "Esperando sua decisão",
   bloqueada: "Bloqueada",
   pausada: "Pausada",
-  acompanhando: "Acompanhando resultado",
+  acompanhando: "Esperando resultado",
   concluida: "Concluída",
   falhou: "Falhou",
   cancelada: "Cancelada",
@@ -224,6 +224,7 @@ export const MOTIVO: Record<string, string> = {
   sem_confirmacao: "O sistema não conseguiu saber como esta mudança terminou.",
   espera_outra_tarefa: "Ela só começa quando outra tarefa terminar.",
   filhas_terminaram: "As partes passadas a outros trabalhadores terminaram.",
+  teste_terminou: "O teste que o trabalhador pediu terminou.",
 
   rotina_pausada: "A rotina estava pausada.",
   trabalhador_indisponivel: "O trabalhador está pausado ou foi arquivado.",
@@ -363,7 +364,7 @@ export const O_QUE_FAZER: Record<MotivoDeEncerramento | CausaDaFalha, string> = 
   fornecedor_fora: "Espere alguns minutos e toque em “Tentar de novo”.",
   executor_caiu: REPETIR,
   sem_login: "Conecte uma conta em Configurações › Configurar trabalhadores e toque em “Tentar de novo”.",
-  login_vencido: "Depois de entrar, toque em “Tentar de novo”.",
+  login_vencido: "Depois de entrar, reconecte a conta com o código em Configurações › Configurar trabalhadores. Só então toque em “Tentar de novo”.",
   conta_trocada: "Depois de conectar, toque em “Tentar de novo”.",
   limite_do_plano: "Espere o limite voltar e toque em “Tentar de novo”, ou passe a tarefa para outro trabalhador.",
   sem_chave: "Cadastre a chave e toque em “Tentar de novo”.",
@@ -399,6 +400,7 @@ export const O_QUE_FAZER: Record<MotivoDeEncerramento | CausaDaFalha, string> = 
 
 /** O passo seguinte de uma rotina que o sistema pausou. */
 export const RETOMAR_A_ROTINA: Record<string, string> = {
+  login_vencido: "Depois, reconecte a conta em Configurações › Configurar trabalhadores. A rotina volta sozinha.",
   autor_sem_acesso: "Para assumir a rotina, toque em “Editar”, salve e ligue de novo.",
   pedido_vazio: "Toque em “Editar”, escreva o que a equipe deve fazer e ligue de novo.",
   referencia_de_outra_empresa: "Toque em “Editar”, escolha de novo quem faz e ligue de novo.",

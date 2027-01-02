@@ -123,6 +123,8 @@ export interface TarefaResumo extends PendenciasDaTarefa {
   filhas_encerradas: number;
   /** Só na fila, lido na hora. Nulo: nada falta, e ela começa quando chegar a vez. */
   falta: FaltaParaComecar | null;
+  /** Com `limite_da_conta`, quando a conta volta e a tarefa continua sozinha. Nulo: o fornecedor não disse. */
+  falta_ate: string | null;
   criada_em: string;
   atualizada_em: string;
   encerrada_em: string | null;
@@ -205,6 +207,12 @@ export interface ExecucaoDaTarefa {
 export type TarefaLigada = PendenciasDaTarefa & Pick<TarefaResumo, "id" | "titulo" | "situacao">;
 
 /** GET /tarefas/[id] */
+/** O teste que um trabalhador pediu: a tarefa espera por ele, ou voltou para ler o resultado. */
+export interface TesteQueVolta {
+  ensaio_id: string;
+  situacao: (typeof SITUACOES_DO_ENSAIO)[number];
+  momento: "esperando" | "lendo";
+}
 export interface TarefaDetalhe extends TarefaResumo {
   pedido: string | null;
   objetivo: string | null;
@@ -236,6 +244,7 @@ export interface TarefaDetalhe extends TarefaResumo {
   propostas: PropostaResumo[];
   execucoes: ExecucaoDaTarefa[];
   consumo: Consumo;
+  teste?: TesteQueVolta | null;
   /** Último evento já refletido aqui: ponto de partida de `eventos?depois=`. */
   evento_seq: number;
   acoes_permitidas: AcaoDaTarefa[];
@@ -768,6 +777,7 @@ export interface PropostaDetalhe extends PropostaResumo {
   ensaio_id: string | null;
   /** Como ficou o teste mais novo desta proposta. `por_pessoa` falso: um trabalhador pediu, e ele só informa. */
   ultimo_teste?: { situacao: (typeof SITUACOES_DO_ENSAIO)[number]; placar: PlacarDoEnsaio | null; por_pessoa: boolean } | null;
+  teste_que_volta?: TesteQueVolta | null;
   /** Perguntas que não podem piorar e seguram a aprovação, e o teste em que a primeira aparece. */
   piorou?: PerguntasDoTeste | null;
   sem_resposta?: PerguntasDoTeste | null;

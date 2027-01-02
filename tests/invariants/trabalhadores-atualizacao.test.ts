@@ -9,6 +9,7 @@ import { abrirEmpresa, criar, encerrar, entregar, pessoa, pool, reivindicarSempr
 /** MÓDULO `trabalhadores`: quem já tinha as nove tabelas da 9842, com linhas, chega ao mesmo lugar de quem instala agora. */
 const migration = (final: string) =>
   readFileSync(`supabase/migrations/${readdirSync("supabase/migrations").find((f) => f.endsWith(final))}`, "utf8");
+const FORMA_NOVA = migration("_trabalhadores_v2.sql") + migration("_trabalhadores_espera_e_analise_completa.sql") + migration("_trabalhadores_volta_com_o_teste.sql");
 const id = (n: number) => `7ab30000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const json = (consulta: string) => JSON.parse(lastLine(sql(`select coalesce(jsonb_agg(to_jsonb(x)), '[]') from (${consulta}) x;`))) as unknown[];
 
@@ -66,7 +67,7 @@ beforeAll(() => {
   `);
   // Controle: é mesmo a forma antiga.
   expect(sql("select count(*) from pg_tables where tablename like 'trabalhadores\\_%';")).toBe("9");
-  sql(migration("_trabalhadores_v2.sql"));
+  sql(FORMA_NOVA);
   atualizada = estrutura();
 }, 120_000);
 
@@ -110,7 +111,7 @@ it("aplicar de novo não muda linha nem estrutura", () => {
       (select count(*) from public.trabalhadores_equipe_revisoes) as revisoes, (select max(proxima_em) from public.trabalhadores_rotinas) as proxima
       from public.trabalhadores_tarefas t order by id`);
   const antes = linhas();
-  sql(migration("_trabalhadores_v2.sql"));
+  sql(FORMA_NOVA);
   expect(linhas()).toEqual(antes);
   expect(estrutura()).toEqual(atualizada);
 });
@@ -122,7 +123,7 @@ it("banco que já tinha o módulo ganha as colunas da leitura contínua, sem per
   sql(`alter table public.trabalhadores_tarefas drop column procurou_desde, drop column leitura_anterior_em;
     create function public.fn_trabalhadores_gravar_selecao(uuid, uuid, jsonb, timestamptz, timestamptz, timestamptz, text) returns void language sql as '';`);
   expect(funcoes()).toHaveLength(2);
-  sql(migration("_trabalhadores_v2.sql"));
+  sql(FORMA_NOVA);
   expect(tarefas()).toEqual(antes);
   expect(funcoes()).toEqual(atual);
   expect(estrutura()).toEqual(atualizada);

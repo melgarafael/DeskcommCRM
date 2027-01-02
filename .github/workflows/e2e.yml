@@ -879,6 +879,7 @@ jobs:
         notificacoes-cada-tipo-no-push.spec.ts
         notificacoes-tela-bloqueada.spec.ts
         cobranca-asaas.spec.ts
+        cobranca-polar.spec.ts
         relogio-http-cron-externo.spec.ts
         j20-elegibilidade-respondi.spec.ts j20-elegibilidade-followup.spec.ts
         j20-elegibilidade-atendimento-manual.spec.ts
@@ -1630,6 +1631,7 @@ jobs:
         comercial-no-celular.spec.ts
         propostas-de-campos-do-card.spec.ts
         aviso-pelo-numero-oficial.spec.ts
+        aviso-de-agendamento-pelo-numero-oficial.spec.ts
         molde-de-ia-empresas-novas.spec.ts
         blueprint-de-funis.spec.ts
         operacao-do-dia.spec.ts

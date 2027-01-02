@@ -568,6 +568,37 @@ describe("Detalhe da tarefa", () => {
     }
   });
 
+  it("com um teste pedido, diz que espera por ele; depois, por que o trabalhador voltou", async () => {
+    s.responder(`get ${caminho}/eventos`, { data: eventos() });
+    for (const [situacao, teste, titulo, frase, link] of [
+      ["acompanhando", { situacao: "rodando", momento: "esperando" }, "Esperando o teste terminar.", /continua sozinho quando o resultado sair/, "Acompanhar o teste"],
+      ["na_fila", { situacao: "concluido", momento: "lendo" }, "O teste terminou, e o trabalhador voltou.", /Ele vai ler o resultado/, "Ver o teste"],
+      // Teste que parou não vira resultado.
+      ["na_fila", { situacao: "falhou", momento: "lendo" }, "O teste terminou, e o trabalhador voltou.", /Ele não diz se a mudança é boa/, "Ver o teste"],
+    ] as const) {
+      s.responder(`get ${caminho}`, { data: detalhe({ situacao, teste: { ensaio_id: uuid(61), ...teste } }) });
+      montar(<DetalheDaTarefa id={uuid(1)} />);
+      expect(await screen.findByText(titulo)).toBeTruthy();
+      expect(screen.getByText(frase)).toBeTruthy();
+      expect(screen.getByRole("link", { name: link }).getAttribute("href")).toBe(`/app/trabalhadores/ensaios/${uuid(61)}`);
+      cleanup();
+    }
+  });
+
+  it("com a conta no limite, diz até quando espera e que continua sozinha", async () => {
+    s.responder(`get ${caminho}/eventos`, { data: eventos() });
+    s.responder(`get ${caminho}`, { data: detalhe({ situacao: "na_fila", falta: "limite_da_conta", falta_ate: "2027-01-04T18:30:00Z" }) });
+    montar(<DetalheDaTarefa id={uuid(1)} />);
+    expect(await screen.findByText(/A tarefa espera até 04\/01\/2027, \d\d:30 e continua sozinha/)).toBeTruthy();
+    expect(screen.getByText("Esperando a conta.")).toBeTruthy();
+    expect(screen.queryByText("Ainda não começou.")).toBeNull();
+    cleanup();
+    s.responder(`get ${caminho}`, { data: detalhe({ situacao: "na_fila", falta: "limite_da_conta" }) });
+    montar(<DetalheDaTarefa id={uuid(1)} />);
+    expect(await screen.findByText(/^Esperar o limite da conta voltar/)).toBeTruthy();
+    expect(screen.getByText("Ainda não começou.")).toBeTruthy();
+  });
+
   it("quem não administra lê que precisa pedir, sem botão para a página que não abre", async () => {
     papel.atual = "manager";
     s.responder(`get ${caminho}/eventos`, { data: eventos() });
@@ -1548,6 +1579,14 @@ describe("Rotinas", () => {
     await waitFor(() => expect(s.enviadas("post").some((c) => c.caminho === "/rotinas")).toBe(true));
     const { gatilho } = s.enviadas("post").find((c) => c.caminho === "/rotinas")!.corpo as Rotina;
     expect(gatilho).toEqual({ gatilho: "evento", evento: "cliente_aguardando", parametros: {} });
+  });
+
+  it("rotina esperando a conta diz para reconectar e que volta sozinha, sem dizer que foi pausada", async () => {
+    s.responder("get /rotinas", { data: [rotina({ motivo_pausa: "login_vencido" })] });
+    montar(<Rotinas />);
+    expect(await screen.findByText("A rotina está esperando a conta.")).toBeTruthy();
+    expect(screen.getByText(/reconecte a conta em .* A rotina volta sozinha\./)).toBeTruthy();
+    expect(screen.queryByText("A rotina foi pausada sozinha.")).toBeNull();
   });
 
   it("rotina pausada porque o texto foi apagado diz como voltar, e o formulário abre em branco", async () => {

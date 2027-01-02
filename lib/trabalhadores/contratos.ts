@@ -290,6 +290,8 @@ export const encerrarSchema = z.strictObject({
   causa: z.enum(CAUSAS_DA_FALHA).nullable().default(null).catch(null),
   numero: z.number().int().min(0).max(999).nullable().default(null).catch(null),
   uso: usoSchema.optional(),
+  /** Com `limite_do_plano`: quando o fornecedor disse que a conta volta. Ausente: ele não disse. */
+  limite_ate: z.iso.datetime({ offset: true }).optional(),
 });
 export const estadoDoExecutorSchema = z.strictObject({
   programa: z.enum(PROGRAMAS),

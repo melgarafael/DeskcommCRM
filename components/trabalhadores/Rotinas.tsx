@@ -151,7 +151,7 @@ function LinhaDaRotina({ rotina: r, aoEditar }: { rotina: Rotina; aoEditar: () =
         />
       </div>
       {r.motivo_pausa ? (
-        <Aviso tom="atencao" titulo={t("A rotina foi pausada sozinha.")}>
+        <Aviso tom="atencao" titulo={r.ativa ? t("A rotina está esperando a conta.") : t("A rotina foi pausada sozinha.")}>
           {`${motivo(r.motivo_pausa)} ${t(comoRetomarARotina(r.motivo_pausa))}`}
         </Aviso>
       ) : null}

@@ -49,6 +49,8 @@ const pacing = vi.hoisted(() => ({
 vi.mock("@/lib/agent-engine/pacing/ledger-supabase", () => ({
   criarPacingDoCanal: vi.fn(async () => pacing),
 }));
+const carregarModeloDoAviso = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/escalacao/modelo-do-aviso", () => ({ carregarModeloDoAviso }));
 vi.mock("@/lib/channels/capabilities", () => ({
   capabilitiesOf: vi.fn(() => ({ freeformOutsideWindow: true })),
 }));
@@ -311,6 +313,28 @@ describe("notify_team — WhatsApp, pelo número que o ADMIN cadastrou", () => {
     vi.mocked(capabilitiesOf).mockReturnValue({ freeformOutsideWindow: true } as never);
   });
 
+  // #7583: a janela de 24 h barra o texto livre para o CLIENTE. O aviso à equipe
+  // sai pelo número oficial com o modelo aprovado, a qualquer hora.
+  it("número oficial com modelo aprovado: o aviso à equipe sai fora da janela de 24 h", async () => {
+    const { capabilitiesOf } = await import("@/lib/channels/capabilities");
+    vi.mocked(capabilitiesOf).mockReturnValue({ freeformOutsideWindow: false } as never);
+    carregarModeloDoAviso.mockResolvedValue({ ok: true, modelo: { name: "aviso_equipe" } });
+    const admin = adminFake(
+      tabelasComTudo({
+        config_aviso_de_caso: [
+          { organization_id: ORG, channel_session_id: CANAL, telefone_destino: "+5511999990000", ligado: true, modelo_id: "modelo-1" },
+        ],
+        conversations: [{ organization_id: ORG, contact_id: CONTATO, channel_session_id: CANAL, last_inbound_at: null }],
+      }),
+    );
+
+    const r = await getAction("notify_team")!.execute(ctx(admin), { canal: "whatsapp" });
+
+    expect(r).toMatchObject({ status: "success", detail: { modelo: "aviso_equipe" } });
+    expect(transporte.envia).toHaveBeenCalledTimes(1);
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    vi.mocked(capabilitiesOf).mockReturnValue({ freeformOutsideWindow: true } as never);
+  });
 });
 
 describe("notify_team — o resumo é MONTADO, não gravado", () => {

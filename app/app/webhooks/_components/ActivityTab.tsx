@@ -112,6 +112,9 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
   missing_config: "Falta preencher alguma configuração desta ação — abra a automação e revise.",
   fora_da_janela_de_envio:
     "Está fora da janela de envio configurada para esse número. A mensagem sai sozinha quando ela reabrir.",
+  // #7583: a janela de 24 h do canal oficial (lib/automation/recusa-fora-da-janela.ts).
+  janela_fechada:
+    "O cliente não escreveu nas últimas 24 horas. Fora desse prazo, o WhatsApp oficial só aceita modelo aprovado, e as redes sociais não aceitam mensagem da empresa. Nada foi enviado.",
   aguardando_o_canal: "A mensagem está na fila e sai assim que o canal aceitar.",
   sem_agente_publicado:
     "O agente escolhido não tem versão publicada. Publique-o em Agentes de IA para a automação poder usá-lo.",
@@ -286,6 +289,12 @@ const MOTIVO_DA_PARADA: Record<string, string> = {
     "A tarefa não foi criada: o evento que disparou a regra não trouxe um lead nem um contato para pendurar nela.",
   sem_dono:
     "A tarefa não foi criada: a pessoa escolhida como responsável não ficou resolvida para esta tarefa. Escolha outro responsável na automação.",
+  /* #7581 — os dois jeitos de a regra apontar para um dono que não existe. Nascem
+     em lib/automation/actions/create-task.ts como `detail.reason`. */
+  tarefa_sem_negocio:
+    "A tarefa não foi criada: a regra entrega ao dono do negócio, e este evento não trouxe nenhum negócio. Abra a automação e, em “Atribuir a”, escolha o dono da carteira do contato ou uma pessoa da equipe.",
+  contato_sem_carteira:
+    "A tarefa não foi criada: a regra entrega ao dono da carteira, e este contato não tem um. Defina o dono na ficha do contato ou escolha uma pessoa da equipe na automação.",
   titulo_vazio:
     "A tarefa não foi criada: o título ficou vazio depois de preencher os campos do texto. Escreva um título que não dependa só de dado que faltou.",
   falha:

@@ -32,6 +32,7 @@ import {
   type TipoDeVinculo,
 } from "./contratos";
 import { oQueFaltaParaComecar } from "./contas";
+import { testeQueVolta } from "./ensaio/volta";
 import { chamar, ErroDeTrabalhador, ler } from "./modulo";
 import { fusoDaEmpresa } from "./modulo-configuracao";
 import { comEfeito, semConfirmacao } from "./propostas/comum";
@@ -295,8 +296,14 @@ export async function montarResumos(admin: SupabaseClient, orgId: string, linhas
     pendenciasDasTarefas(orgId, ids),
     oQueFaltaParaComecar(admin, orgId, unicos(linhas.filter(espera).map((l) => l.trabalhador_id))),
   ]);
+  const comHora = linhas.filter((l) => espera(l) && l.trabalhador_id && faltas.get(l.trabalhador_id)?.ate).map((l) => l.id);
+  const autores = comHora.length === 0 ? [] : await ler<Array<{ tarefa_id: string; autor: string | null }>>(
+    admin.from("trabalhadores_execucoes").select("tarefa_id, autor").eq("organization_id", orgId).eq("situacao", "na_fila").in("tarefa_id", comHora),
+    "trabalhadores_execucoes",
+  );
   return linhas.map((l) => {
     const dela = filhas.filter((f) => f.tarefa_mae_id === l.id);
+    const falta = espera(l) && l.trabalhador_id ? faltas.get(l.trabalhador_id) : undefined;
     return {
       id: l.id,
       titulo: l.titulo,
@@ -312,7 +319,8 @@ export async function montarResumos(admin: SupabaseClient, orgId: string, linhas
       filhas_total: dela.length,
       filhas_encerradas: dela.filter((f) => TAREFA_ENCERRADA.includes(f.situacao)).length,
       ...(pendencias.get(l.id) ?? SEM_PENDENCIA),
-      falta: !espera(l) ? null : l.trabalhador_id ? (faltas.get(l.trabalhador_id) ?? null) : "sem_trabalhador",
+      falta: !espera(l) ? null : l.trabalhador_id ? (falta?.falta ?? null) : "sem_trabalhador",
+      falta_ate: falta?.ate && autores.some((a) => a.tarefa_id === l.id && a.autor === falta.titular) ? falta.ate : null,
       criada_em: l.created_at,
       atualizada_em: l.atualizada_em,
       encerrada_em: l.encerrada_em,
@@ -585,7 +593,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
     return ligadas.map((l) => ({ ...l, ...(pendencias.get(l.id) ?? SEM_PENDENCIA) }));
   };
 
-  const [fuso, linhasFilhas, antes, depois, vinculos, comentarios, entregas, propostas, execucoes, rotina] = await Promise.all([
+  const [fuso, linhasFilhas, antes, depois, vinculos, comentarios, entregas, propostas, execucoes, teste, rotina] = await Promise.all([
     fusoDaEmpresa(admin, orgId),
     ler<LinhaDeTarefa[]>(
       admin
@@ -612,6 +620,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
       ).order("tentativa", { ascending: true }),
       "trabalhadores_execucoes",
     ),
+    testeQueVolta(orgId, { tarefaId: id }),
     t.rotina_id
       ? ler<{ id: string; titulo: string | null } | null>(
           admin.from("trabalhadores_rotinas").select("id, titulo").eq("organization_id", orgId).eq("id", t.rotina_id).maybeSingle(),
@@ -691,6 +700,7 @@ export async function detalheDaTarefa(admin: SupabaseClient, orgId: string, id: 
     propostas,
     execucoes: linhasDeExecucao,
     consumo,
+    teste,
     evento_seq: t.evento_seq,
     acoes_permitidas: quem.porToken ? [] : acoesPermitidas(t.situacao, t.motivo),
   };

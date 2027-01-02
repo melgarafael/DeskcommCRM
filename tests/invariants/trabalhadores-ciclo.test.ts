@@ -875,6 +875,42 @@ describe("desfazer uma sequência com rascunho", () => {
     }
     expect((await ponteiro(c.fluxo)).rascunho).toContain("Rascunho da equipe");
   });
+
+  it("o tipo de agendamento salvo na tela durante a gravação fica, e a proposta diz por quê", async () => {
+    const tipo = await valor<string>("insert into public.calendar_event_types (organization_id, name, slug, duration_minutes) values ($1, 'Visita fictícia', $2, 30) returning id", [e.org, randomUUID()]);
+    const noMeio = async <T,>(minutos: number, fazer: () => Promise<T>) => {
+      const editor = await pool.connect();
+      try {
+        await editor.query("begin");
+        await editor.query("update public.calendar_event_types set duration_minutes = $2 where id = $1", [tipo, minutos]);
+        const fazendo = fazer();
+        await vi.waitFor(async () => expect(await valor<number>("select count(*)::int from pg_locks where not granted")).toBeGreaterThan(0), { timeout: 10_000 });
+        await editor.query("commit");
+        return await fazendo;
+      } finally {
+        await editor.query("rollback");
+        editor.release();
+      }
+    };
+    const aprovada = async () => {
+      const { id } = await pedir(admin, await propondo(e), "agenda.tipo", { tipo_id: tipo, alterar: { duration_minutes: 45 } });
+      await decidir(admin, e.org, id, gerente);
+      return id;
+    };
+    const fim = async (id: string) => {
+      const item = (await lerProposta(admin, e.org, id))!.itens[0]!;
+      return [item.situacao, item.motivo, await valor<number>("select duration_minutes from public.calendar_event_types where id = $1", [tipo])];
+    };
+
+    const recusada = await aprovada();
+    await noMeio(60, () => aplicarProposta(admin, pool, alvo(recusada)));
+    expect(await fim(recusada)).toEqual(["recusado", "mudou_desde_a_previa", 60]);
+
+    const aplicada = await aprovada();
+    await aplicarProposta(admin, pool, alvo(aplicada));
+    expect((await noMeio(90, () => recusa(reverterProposta(admin, pool, alvo(aplicada), gerente)))).codigo).toBe("mudou_desde_a_aplicacao");
+    expect(await fim(aplicada)).toEqual(["aplicado", "mudou_desde_a_aplicacao", 90]);
+  });
 });
 
 describe("a queda no meio termina num estado inteiro", () => {

@@ -88,7 +88,7 @@ describe("AgendaDePausa — o que o operador lê", () => {
       const linha = await screen.findByText(/Loja Centro/);
       expect(linha.textContent).toMatch(/11\/10\/2026.*03:00/);
 
-      await user.click(screen.getByRole("combobox"));
+      await user.click(screen.getByLabelText("Escopo"));
       const opcoes = (await screen.findAllByRole("option")).map((o) => o.textContent);
       expect(opcoes).toEqual(["Para todas as conexões", "Loja Centro", "5511888880000"]);
       expect(opcoes.join(" ")).not.toContain(LOJA);

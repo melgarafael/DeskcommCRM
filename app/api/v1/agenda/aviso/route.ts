@@ -30,6 +30,10 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { extractBearer } from "@/lib/mcp/auth";
 import { mascara } from "@/lib/escalacao/aviso-ao-suporte";
+import {
+  carregarModeloDoAviso,
+  type MotivoDoModeloRecusado,
+} from "@/lib/escalacao/modelo-do-aviso";
 import { limparCacheDoNumeroInterno } from "@/lib/escalacao/numero-interno-de-aviso";
 import { criarDepsDeGrupos } from "@/lib/grupos/servico";
 import { traduzir } from "@/lib/i18n/dicionario";
@@ -74,6 +78,12 @@ const corpo = z
      * Ausente = não mexe na escolha salva, como `lembrar_antes`.
      */
     resumo_so_com_agendamento: z.boolean().optional(),
+    /**
+     * O modelo aprovado que leva o aviso pela conexão que só manda modelo
+     * (migration 9812). `null` = texto livre, ou o modelo do aviso de caso
+     * quando o número é o de lá. Ausente = não mexe na escolha salva.
+     */
+    modelo_id: z.string().uuid().nullable().optional(),
     /** `true` = "eu sei que este número é um cliente meu, e quero mesmo assim". */
     confirma_contato: z.boolean().optional(),
   })
@@ -81,6 +91,29 @@ const corpo = z
   .refine((d) => d.usa_numero_do_aviso_de_caso || (!!d.channel_session_id && !!d.telefone), {
     message: "channel_session_id e telefone são obrigatórios sem o número do aviso de caso",
   });
+
+const RECUSAS_DO_MODELO: Record<MotivoDoModeloRecusado, { status: 422 | 503; frase: string }> = {
+  inexistente: {
+    status: 422,
+    frase: "Esse modelo não existe mais nesta conta. Escolha outro modelo aprovado.",
+  },
+  outra_conexao: {
+    status: 422,
+    frase: "Esse modelo não é da conexão escolhida. Escolha um dos modelos aprovados dela.",
+  },
+  nao_aprovado: {
+    status: 422,
+    frase: "Esse modelo ainda não está aprovado. Escolha um modelo aprovado.",
+  },
+  variaveis: {
+    status: 422,
+    frase: "O modelo precisa ter uma variável só, no texto — é nela que o aviso entra.",
+  },
+  indeterminado: {
+    status: 503,
+    frase: "Não foi possível conferir o modelo agora. Tente de novo em instantes.",
+  },
+};
 
 /** O que cada exceção do RPC vira no wire. Os nomes são contrato da 0753. */
 const RECUSAS_DO_RPC = {
@@ -120,6 +153,11 @@ const RECUSAS_DO_RPC = {
     status: 422 as const,
     frase: "Esse grupo não é válido. Escolha um grupo da lista.",
   },
+  aviso_de_agendamento_modelo_invalido: {
+    code: "aviso_modelo_invalido",
+    status: 422 as const,
+    frase: "Esse modelo não é da conexão escolhida. Escolha um dos modelos aprovados dela.",
+  },
   aviso_de_agendamento_sem_config: {
     code: "validation_failed",
     status: 422 as const,
@@ -139,11 +177,18 @@ export async function GET(req: NextRequest): Promise<Response> {
   // filtra `organization_id` e o número sai mascarado. O PUT segue de sessão:
   // `fn_definir_aviso_de_agendamento` lê `auth.uid()`.
   if (extractBearer(req.headers.get("authorization"))) {
-    const authz = await resolveAuthDual(req, { requestId, resource: RECURSO, role: "admin", scope: "mcp:read" });
+    const authz = await resolveAuthDual(req, {
+      requestId,
+      resource: RECURSO,
+      role: "admin",
+      scope: "mcp:read",
+    });
     if (!authz.ok) return authz.response;
     const teto = await tetoDeEscritaDoToken(authz, "agenda_aviso", requestId);
     if (teto) return teto;
-    return ok(await lerEstadoDaTelaDoAvisoDeAgendamento(authz.supabase, authz.organizationId), { requestId });
+    return ok(await lerEstadoDaTelaDoAvisoDeAgendamento(authz.supabase, authz.organizationId), {
+      requestId,
+    });
   }
 
   const authz = await requireRole("admin", { requestId, resource: RECURSO });
@@ -184,14 +229,21 @@ export async function PUT(req: NextRequest): Promise<Response> {
 
   // O RPC confere só o formato do grupo; que ele é desta conexão, só o canal
   // sabe — a mesma lista que a tela mostra (`lib/agenda/grupo-do-aviso-de-agendamento.ts`).
-  if (dados.grupo) {
-    const antes = await lerEstadoDaTelaDoAvisoDeAgendamento(db, authz.org.orgId);
-    const conexao = dados.usa_numero_do_aviso_de_caso
-      ? (antes.aviso_de_caso?.channel_session_id ?? null)
-      : (dados.channel_session_id ?? null);
+  // O modelo também precisa ser validado contra a conexão de destino ANTES da
+  // porta principal para não deixar conexão nova com modelo antigo em recusa 422 (#7593).
+  const precisaEstadoAntes =
+    Boolean(dados.grupo) || Boolean(dados.modelo_id && dados.usa_numero_do_aviso_de_caso);
+  const antes = precisaEstadoAntes
+    ? await lerEstadoDaTelaDoAvisoDeAgendamento(db, authz.org.orgId)
+    : null;
+  const conexaoDestino = dados.usa_numero_do_aviso_de_caso
+    ? (antes?.aviso_de_caso?.channel_session_id ?? null)
+    : (dados.channel_session_id ?? null);
+
+  if (dados.grupo && antes) {
     const conferencia = await confereGrupoDaConexao(criarDepsDeGrupos(createAdminClient()), {
       organizationId: authz.org.orgId,
-      channelSessionId: conexao,
+      channelSessionId: conexaoDestino,
       grupo: dados.grupo,
       grupoAtual: antes.config?.grupo ?? null,
       // A conexão EFETIVA de quando o grupo foi salvo: com o número do aviso
@@ -209,10 +261,37 @@ export async function PUT(req: NextRequest): Promise<Response> {
     if (conferencia === "sem_resposta") {
       return fail(
         "channel_unavailable",
-        t("O WhatsApp desta conexão não respondeu, e o grupo não pôde ser conferido. Tente de novo."),
+        t(
+          "O WhatsApp desta conexão não respondeu, e o grupo não pôde ser conferido. Tente de novo.",
+        ),
         502,
         { requestId },
       );
+    }
+  }
+
+  if (dados.modelo_id) {
+    if (dados.usa_numero_do_aviso_de_caso && antes?.aviso_de_caso && !conexaoDestino) {
+      const recusa = RECUSAS_DO_RPC.aviso_de_agendamento_modelo_invalido;
+      return fail(recusa.code, t(recusa.frase), recusa.status, { requestId });
+    }
+    if (conexaoDestino) {
+      const avaliacao = await carregarModeloDoAviso(db, {
+        organizationId: authz.org.orgId,
+        channelSessionId: conexaoDestino,
+        modeloId: dados.modelo_id,
+      });
+      if (!avaliacao.ok) {
+        const recusa = RECUSAS_DO_MODELO[avaliacao.motivo];
+        return fail(
+          recusa.status === 503 ? "unavailable" : "aviso_modelo_invalido",
+          t(recusa.frase),
+          recusa.status,
+          {
+            requestId,
+          },
+        );
+      }
     }
   }
   const { data, error } = await db.rpc(
@@ -229,7 +308,9 @@ export async function PUT(req: NextRequest): Promise<Response> {
   );
 
   if (error) {
-    const recusa = Object.entries(RECUSAS_DO_RPC).find(([nome]) => (error.message ?? "").includes(nome))?.[1];
+    const recusa = Object.entries(RECUSAS_DO_RPC).find(([nome]) =>
+      (error.message ?? "").includes(nome),
+    )?.[1];
     if (recusa) return fail(recusa.code, t(recusa.frase), recusa.status, { requestId });
     return fail("internal_error", t("Não foi possível salvar o aviso."), 500, { requestId });
   }
@@ -237,71 +318,94 @@ export async function PUT(req: NextRequest): Promise<Response> {
   limparCacheDoNumeroInterno();
   const resultado = (data ?? {}) as { trocou_numero?: boolean; antes_ligado?: boolean };
 
+  let antesLembrava: boolean | null = null;
+  let lembreteGravado = false;
+  let antesSoComAgendamento: boolean | null = null;
+  let resumoGravado = false;
+  let antesModelo: string | null = null;
+  let modeloGravado = false;
+
+  // O número entra MASCARADO: `api_audit_log` é append-only e a cascata de
+  // LGPD não o alcança. Como as portas posteriores rodam em RPCs separados,
+  // uma recusa nelas ainda precisa auditar o que a porta principal já gravou (#7593).
+  const registrarAuditoria = (falha?: { etapa_recusada: string; erro_codigo: string }) => {
+    void audit({
+      action: "agenda.aviso_whatsapp_configurado",
+      organizationId: authz.org.orgId,
+      actorUserId: authz.user.id,
+      resourceType: RECURSO,
+      resourceId: authz.org.orgId,
+      metadata: {
+        usa_numero_do_aviso_de_caso: dados.usa_numero_do_aviso_de_caso,
+        destino_mascarado:
+          dados.usa_numero_do_aviso_de_caso || !dados.telefone ? null : mascara(dados.telefone),
+        canal: dados.usa_numero_do_aviso_de_caso ? null : (dados.channel_session_id ?? null),
+        trocou_numero: Boolean(resultado.trocou_numero),
+        antes_ligado: Boolean(resultado.antes_ligado),
+        depois_ligado: dados.ligado,
+        confirmou_contato: dados.confirma_contato ?? false,
+        com_grupo: Boolean(dados.grupo),
+        ...(lembreteGravado
+          ? { antes_lembrava: antesLembrava, depois_lembra: dados.lembrar_antes }
+          : {}),
+        ...(resumoGravado
+          ? {
+              antes_resumo_so_com_agendamento: antesSoComAgendamento,
+              depois_resumo_so_com_agendamento: dados.resumo_so_com_agendamento,
+            }
+          : {}),
+        ...(modeloGravado ? { antes_modelo: antesModelo, depois_modelo: dados.modelo_id } : {}),
+        ...(falha ? { parcial: true, ...falha } : {}),
+      },
+    });
+  };
+
+  const recusarEtapaPosterior = (etapa: string, err: { message?: string | null }) => {
+    const recusa = Object.entries(RECUSAS_DO_RPC).find(([nome]) =>
+      (err.message ?? "").includes(nome),
+    )?.[1];
+    registrarAuditoria({ etapa_recusada: etapa, erro_codigo: recusa?.code ?? "internal_error" });
+    if (recusa) return fail(recusa.code, t(recusa.frase), recusa.status, { requestId });
+    return fail("internal_error", t("Não foi possível salvar o aviso."), 500, { requestId });
+  };
+
   // O lembrete antes do horário é uma segunda porta (9326), depois da primeira:
   // a linha de configuração já existe aqui. Se ela recusar, o resto já foi
-  // salvo — a resposta diz o que faltou, e a tela relê o estado.
-  let antesLembrava: boolean | null = null;
+  // salvo — a resposta diz o que faltou, a auditoria registra a mutação parcial
+  // e a tela relê o estado.
   if (dados.lembrar_antes !== undefined) {
     const lembrete = await db.rpc(
       "fn_definir_lembrete_do_aviso_de_agendamento" as never,
       { p_org: authz.org.orgId, p_lembrar: dados.lembrar_antes } as never,
     );
-    if (lembrete.error) {
-      const recusa = Object.entries(RECUSAS_DO_RPC).find(([nome]) =>
-        (lembrete.error?.message ?? "").includes(nome),
-      )?.[1];
-      if (recusa) return fail(recusa.code, t(recusa.frase), recusa.status, { requestId });
-      return fail("internal_error", t("Não foi possível salvar o aviso."), 500, { requestId });
-    }
+    if (lembrete.error) return recusarEtapaPosterior("lembrar_antes", lembrete.error);
     antesLembrava = Boolean(lembrete.data);
+    lembreteGravado = true;
   }
 
   // O resumo só em dia com agendamento é a terceira porta (9434), pelo mesmo
   // motivo da do lembrete: a assinatura da primeira não muda.
-  let antesSoComAgendamento: boolean | null = null;
   if (dados.resumo_so_com_agendamento !== undefined) {
     const resumo = await db.rpc(
       "fn_definir_resumo_do_aviso_de_agendamento" as never,
       { p_org: authz.org.orgId, p_so_com_agendamento: dados.resumo_so_com_agendamento } as never,
     );
-    if (resumo.error) {
-      const recusa = Object.entries(RECUSAS_DO_RPC).find(([nome]) =>
-        (resumo.error?.message ?? "").includes(nome),
-      )?.[1];
-      if (recusa) return fail(recusa.code, t(recusa.frase), recusa.status, { requestId });
-      return fail("internal_error", t("Não foi possível salvar o aviso."), 500, { requestId });
-    }
+    if (resumo.error) return recusarEtapaPosterior("resumo_so_com_agendamento", resumo.error);
     antesSoComAgendamento = Boolean(resumo.data);
+    resumoGravado = true;
   }
 
-  // O número entra MASCARADO: `api_audit_log` é append-only e a cascata de
-  // LGPD não o alcança.
-  void audit({
-    action: "agenda.aviso_whatsapp_configurado",
-    organizationId: authz.org.orgId,
-    actorUserId: authz.user.id,
-    resourceType: RECURSO,
-    resourceId: authz.org.orgId,
-    metadata: {
-      usa_numero_do_aviso_de_caso: dados.usa_numero_do_aviso_de_caso,
-      destino_mascarado: dados.usa_numero_do_aviso_de_caso || !dados.telefone ? null : mascara(dados.telefone),
-      canal: dados.usa_numero_do_aviso_de_caso ? null : (dados.channel_session_id ?? null),
-      trocou_numero: Boolean(resultado.trocou_numero),
-      antes_ligado: Boolean(resultado.antes_ligado),
-      depois_ligado: dados.ligado,
-      confirmou_contato: dados.confirma_contato ?? false,
-      com_grupo: Boolean(dados.grupo),
-      ...(dados.lembrar_antes !== undefined
-        ? { antes_lembrava: antesLembrava, depois_lembra: dados.lembrar_antes }
-        : {}),
-      ...(dados.resumo_so_com_agendamento !== undefined
-        ? {
-            antes_resumo_so_com_agendamento: antesSoComAgendamento,
-            depois_resumo_so_com_agendamento: dados.resumo_so_com_agendamento,
-          }
-        : {}),
-    },
-  });
+  if (dados.modelo_id !== undefined) {
+    const modelo = await db.rpc(
+      "fn_definir_modelo_do_aviso_de_agendamento" as never,
+      { p_org: authz.org.orgId, p_modelo: dados.modelo_id } as never,
+    );
+    if (modelo.error) return recusarEtapaPosterior("modelo_id", modelo.error);
+    antesModelo = typeof modelo.data === "string" ? modelo.data : null;
+    modeloGravado = true;
+  }
+
+  registrarAuditoria();
 
   return ok(await lerEstadoDaTelaDoAvisoDeAgendamento(db, authz.org.orgId), { requestId });
 }

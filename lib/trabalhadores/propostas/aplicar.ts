@@ -721,7 +721,8 @@ export async function reverterProposta(
     } catch (erro) {
       const ainda = await procurar(a, op, ctx, p, item);
       const certa = recusaCerta(erro);
-      if (ainda && certa) {
+      // Quem recusa porque mudou não gravou nada, mesmo que o valor achado agora já seja o de outra pessoa.
+      if (certa && (ainda || certa === "mudou_desde_a_aplicacao")) {
         motivo = certa;
         await fechar(admin, a.orgId, item.id, "aplicado", certa);
         continue;

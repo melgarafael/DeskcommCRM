@@ -32,6 +32,7 @@ import { julgarComIa, vereditoCerto } from "./juiz";
 import { limitarGasto, type Limite } from "./limite";
 import { casosQueSeguram, EM_ANDAMENTO, OPERACOES_COM_ENSAIO, protegidasDaProposta, type PerguntaProtegida } from "./protegidas";
 import { quemJulgou, type ItemVerificado, type MensagemDoCaso, type RespostaGuardada, type Veredito } from "./tipos";
+import { acordarQuemEspera, esperarOTeste, podeVoltar, quemEspera, travar, type TarefaQueEspera } from "./volta";
 
 export const TETOS_DO_ENSAIO = {
   casosDoAgente: 5,
@@ -77,6 +78,8 @@ export interface QuemEnsaia {
   tarefaId?: string | null;
   /** Só o teste pedido por uma pessoa solta uma pergunta protegida. `autor` não diz: na tarefa, ele é quem a pediu. */
   por: "pessoa" | "trabalhador";
+  /** A tarefa que volta quando o teste terminar. O teste pedido por uma pessoa não acorda ninguém. */
+  espera?: TarefaQueEspera;
 }
 
 export async function criarEnsaio(
@@ -84,7 +87,7 @@ export async function criarEnsaio(
   pool: pg.Pool,
   quem: QuemEnsaia,
   pedido: CriarEnsaio,
-): Promise<{ id: string }> {
+): Promise<{ id: string; volta?: boolean }> {
   const alvo = pedido.proposta_id
     ? await alvoDaProposta(admin, quem, pedido.proposta_id)
     : { agentId: pedido.agent_id!, tarefaId: quem.tarefaId ?? null, achadoId: null, proposta: null };
@@ -99,7 +102,7 @@ export async function criarEnsaio(
   const soEsta = pedido.conversa_id;
   if (soEsta && !citadas.ids.includes(soEsta)) throw new RecusaDeProposta("ensaio_conversa_indisponivel");
 
-  const { id, novo } = await emTransacao(pool, async (db) => {
+  const { id, novo, marcada } = await emTransacao(pool, async (db) => {
     // Sem esperar: outro pedido desta empresa está criando um teste agora.
     const { rows: vez } = await db.query<{ minha: boolean }>(
       "select pg_try_advisory_xact_lock(hashtextextended('trabalhadores_ensaio:' || $1, 0)) as minha", [quem.orgId],
@@ -117,7 +120,7 @@ export async function criarEnsaio(
     // O teste de uma conversa só não é o completo, e o que um trabalhador pediu não solta a pergunta que a pessoa quer soltar.
     const mesmo = alvo.proposta && abertos.find((e) => e.proposta_id === alvo.proposta!.id && e.completo && (e.por_pessoa || quem.por === "trabalhador"));
     // Quem escreveu perguntas ou escolheu uma conversa pediu outro teste: o que está rodando não as tem.
-    if (mesmo && !pedido.casos?.length && !soEsta) return { id: mesmo.id, novo: false };
+    if (mesmo && !pedido.casos?.length && !soEsta) return { id: mesmo.id, novo: false, marcada: false };
     if (abertos.length > 0) throw new RecusaDeProposta("ensaio_em_andamento");
     const { rows: hoje } = await db.query<{ n: number }>(
       "select count(*)::int as n from public.trabalhadores_ensaios where organization_id = $1 and created_at > now() - interval '24 hours'",
@@ -207,19 +210,22 @@ export async function criarEnsaio(
          from jsonb_array_elements($3::jsonb) with ordinality x(c, n)`,
       [quem.orgId, id, JSON.stringify(casos), quem.por === "pessoa", soEsta !== undefined],
     );
+    const dela = quem.espera && quem.espera.tarefaId === alvo.tarefaId ? quem.espera : null;
+    const volta = dela !== null && (await podeVoltar(db, quem.orgId, dela, null)).cabe;
     if (alvo.tarefaId) {
-      await db.query("select public.fn_trabalhadores_evento($1, $2, null, 'ensaio_iniciado', 'servidor', null, $3)", [
-        quem.orgId, alvo.tarefaId, JSON.stringify({ ensaio_id: id, casos: casos.length, ...(fora.length > 0 ? { achado_fora: fora } : {}), ...(protegidasFora > 0 ? { protegidas_fora: protegidasFora } : {}) }),
+      await db.query("select public.fn_trabalhadores_evento($1, $2, $4, 'ensaio_iniciado', 'servidor', null, $3)", [
+        quem.orgId, alvo.tarefaId, JSON.stringify({ ensaio_id: id, casos: casos.length, ...(volta ? { volta } : {}), ...(fora.length > 0 ? { achado_fora: fora } : {}), ...(protegidasFora > 0 ? { protegidas_fora: protegidasFora } : {}) }), dela?.execucaoId ?? null,
       ]);
     }
-    return { id, novo: true };
+    return { id, novo: true, marcada: volta };
   });
   if (novo) {
     auditar({ orgId: quem.orgId, userId: quem.autor, requestId: quem.requestId }, "trial_created", id, {
       agent_id: alvo.agentId, proposta_id: alvo.proposta?.id ?? null, tarefa_id: alvo.tarefaId,
     });
   }
-  return { id };
+  if (!quem.espera) return { id };
+  return { id, volta: marcada || (await esperarOTeste(pool, quem.orgId, quem.espera, id)) };
 }
 
 /**
@@ -907,17 +913,23 @@ async function comparar(admin: SupabaseClient, pool: pg.Pool, e: LinhaDoEnsaio, 
 
 async function encerrar(pool: pg.Pool, e: LinhaDoEnsaio, situacao: "concluido" | "falhou", placar: PlacarDoEnsaio | null) {
   await emTransacao(pool, async (db) => {
-    // A tarefa antes do teste, como em toda parte: na ordem contrária, dois relógios esperariam um pelo outro.
-    if (e.tarefa_id) await travarTarefa(db, e.organization_id, e.tarefa_id);
+    // As tarefas antes do teste, como em toda parte: na ordem contrária, dois relógios esperariam um pelo outro.
+    await travar(db, e.organization_id, e.tarefa_id ? [e.tarefa_id] : []);
+    const esperam = await quemEspera(db, e.organization_id, e.id);
+    await travar(db, e.organization_id, esperam);
     const { rowCount } = await db.query(
       `update public.trabalhadores_ensaios set situacao = $3, placar = $4
         where organization_id = $1 and id = $2 and situacao in ('na_fila', 'rodando')`,
       [e.organization_id, e.id, situacao, placar && JSON.stringify(placar)],
     );
-    if (!rowCount || !e.tarefa_id) return;
-    await db.query("select public.fn_trabalhadores_evento($1, $2, null, 'ensaio_concluido', 'servidor', null, $3)", [
-      e.organization_id, e.tarefa_id, JSON.stringify({ ensaio_id: e.id, situacao, ...placar }),
-    ]);
+    // Só quem fechou segue: outro relógio, ou a mesma volta repetida, não acorda ninguém de novo.
+    if (!rowCount) return;
+    for (const tarefa of new Set([...(e.tarefa_id ? [e.tarefa_id] : []), ...esperam])) {
+      await db.query("select public.fn_trabalhadores_evento($1, $2, null, 'ensaio_concluido', 'servidor', null, $3)", [
+        e.organization_id, tarefa, JSON.stringify({ ensaio_id: e.id, situacao, ...placar }),
+      ]);
+    }
+    for (const tarefa of esperam) await acordarQuemEspera(db, e.organization_id, tarefa, e.id);
   });
 }
 
@@ -1013,7 +1025,8 @@ async function foraDoTeste(
         "trabalhadores_eventos",
       )
     : [];
-  const dados = eventos.find((e) => e.dados.ensaio_id === ensaioId)?.dados;
+  // Quem espera o teste de outro pedido tem a própria anotação, sem a contagem.
+  const dados = eventos.find((e) => e.dados.ensaio_id === ensaioId && "casos" in e.dados)?.dados;
   return { achado_fora: dados?.achado_fora ?? [], protegidas_fora: dados?.protegidas_fora ?? 0 };
 }
 

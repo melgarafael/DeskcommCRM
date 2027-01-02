@@ -13,7 +13,9 @@ import { analisar, CONJUNTOS, db, encher, executar, falar, gravar, naSelecao, pu
 import { supabaseSobrePg } from "@/tests/support/analise-pg";
 import { bancoDasOperacoes } from "@/tests/support/operacoes-pg";
 
-import { abrirEmpresa, contratar, type Empresa, instalar, ligarConta, linhas, membro, mudar, pessoa, pool, valor } from "./trabalhadores-apoio";
+import {
+  abrirEmpresa, contratar, type Empresa, encerrar, entregar, erro, instalar, ligarConta, linhas, membro, mudar, pessoa, pool, tarefa, type Trabalho, valor,
+} from "./trabalhadores-apoio";
 
 vi.mock("@/lib/audit", async (original) => ({ ...(await original<object>()), audit: vi.fn() }));
 process.env.SUPABASE_DB_URL = `postgresql://postgres:postgres@127.0.0.1:${process.env.TEST_DB_PORT}/postgres`;
@@ -1064,6 +1066,112 @@ describe("receber a análise", () => {
     expect(await valor("select count(*)::int from public.trabalhadores_entregas where organization_id = $1", [e.org])).toBe(1);
   });
 
+  describe("queda no meio da gravação", () => {
+    /** O processo cai ao gravar a linha `n` de `tabela`: dali em diante nada mais chega ao banco, nem o desfazer. */
+    const queCai = (tabela: string, n: number): typeof db => {
+      let [vistas, caiu] = [0, false];
+      const cair = () => {
+        caiu = true;
+        throw new Error("queda fictícia");
+      };
+      return new Proxy(db, {
+        get: (alvo, nome) =>
+          nome !== "from"
+            ? Reflect.get(alvo, nome)
+            : (t: string) => {
+                if (caiu) cair();
+                const q = alvo.from(t);
+                if (t !== tabela) return q;
+                const inserir = q.insert.bind(q) as (...a: unknown[]) => unknown;
+                return Object.assign(q, { insert: (...a: unknown[]) => ((vistas += 1) === n ? cair() : inserir(...a)) });
+              },
+      });
+    };
+    const rodando = async (ctx: CtxDaExecucao) => {
+      await semGatilhos(
+        "update public.trabalhadores_execucoes set situacao = 'rodando', posse_id = gen_random_uuid(), iniciada_em = now(), prazo_em = now() + interval '20 minutes' where id = $1",
+        [ctx.execucaoId]);
+      await semGatilhos("update public.trabalhadores_tarefas set situacao = 'em_execucao' where id = $1", [ctx.tarefaId]);
+      return (await linhas<Trabalho>("select id as execucao_id, posse_id from public.trabalhadores_execucoes where id = $1", [ctx.execucaoId]))[0]!;
+    };
+
+    it.each([
+      ["depois do relatório", "trabalhadores_achados", 1, 0],
+      ["depois do primeiro achado", "trabalhadores_achados", 2, 1],
+      ["antes da entrega", "trabalhadores_entregas", 1, 2],
+    ])("%s: fica sem entrega, não aparece como pronta, e a nova tentativa entrega", async (_nome, tabela, n, gravados) => {
+      const { e, ctx, pergunta, prova } = await lida();
+      const enviada = analise([achado([prova(pergunta)]), achado([prova(pergunta)], { titulo: "Outro título" })]);
+      const t = await rodando(ctx);
+      await expect(entregarAnalise({ ...ctx, admin: queCai(tabela, n) }, enviada)).rejects.toThrow("queda fictícia");
+      // Controle: a sobra está mesmo lá.
+      const sobra = await valor<string>("select id from public.trabalhadores_relatorios where execucao_id = $1", [ctx.execucaoId]);
+      expect(await valor("select count(*)::int from public.trabalhadores_achados where relatorio_id = $1", [sobra])).toBe(gravados);
+      expect(await encerrar(t)).toBe("falhou");
+      expect(await tarefa(ctx.tarefaId)).toBe("falhou/sem_entrega");
+      expect(await lerAnalise(db, e.org, e.autor, sobra)).toBeNull();
+
+      await mudar(e, ctx.tarefaId, "retomar");
+      const nova = await executar(e, ctx.tarefaId, AGORA);
+      const outra = await rodando(nova);
+      const { analise_id, achados } = await entregarAnalise(nova, enviada);
+      expect([achados, await encerrar(outra), await tarefa(ctx.tarefaId)]).toEqual([2, "concluida", "concluida"]);
+      expect((await lerAnalise(db, e.org, e.autor, analise_id))!.achados).toHaveLength(2);
+    });
+
+    /** A execução encerra com a análise no caminho: tudo já foi conferido e falta só a entrega. */
+    const encerraAntesDaEntrega = (acabar: () => Promise<unknown>): typeof db =>
+      new Proxy(db, {
+        get: (alvo, nome) =>
+          nome !== "from"
+            ? Reflect.get(alvo, nome)
+            : (t: string) => {
+                const q = alvo.from(t);
+                if (t !== "trabalhadores_entregas") return q;
+                const inserir = q.insert.bind(q) as (...a: unknown[]) => PromiseLike<unknown>;
+                return Object.assign(q, { insert: (...a: unknown[]) => acabar().then(() => inserir(...a)) });
+              },
+      });
+
+    it.each([
+      ["falhou", "falhou/erro_do_programa", async (_e: Empresa, t: Trabalho) => void (await encerrar(t, "erro_do_programa"))],
+      ["cancelada", "cancelada/cancelada_pela_pessoa", async (e: Empresa, t: Trabalho, id: string) => {
+        await mudar(e, id, "cancelar");
+        await encerrar(t);
+      }],
+      ["cancelada, com a execução ainda parando", "cancelada/cancelada_pela_pessoa", (e: Empresa, _t: Trabalho, id: string) => mudar(e, id, "cancelar")],
+    ])("a entrega que chega depois de a tarefa ficar %s é recusada, e nada aparece como pronto", async (_nome, fim, acabar) => {
+      const { e, ctx, pergunta, prova } = await lida();
+      const t = await rodando(ctx);
+      const admin = encerraAntesDaEntrega(() => acabar(e, t, ctx.tarefaId));
+      const resposta = await recusa(entregarAnalise({ ...ctx, admin }, analise([achado([prova(pergunta)])])));
+      const ficou = (tabela: string) => valor(`select count(*)::int from public.${tabela} where execucao_id = $1`, [ctx.execucaoId]);
+      const marcos = await valor("select count(*)::int from public.trabalhadores_marcos where organization_id = $1", [e.org]);
+      const relatorio = await valor<string | undefined>("select id from public.trabalhadores_relatorios where execucao_id = $1", [ctx.execucaoId]);
+      const pronta = relatorio !== undefined && (await lerAnalise(db, e.org, e.autor, relatorio)) !== null;
+      expect({ tarefa: await tarefa(ctx.tarefaId), entregas: await ficou("trabalhadores_entregas"), pronta, marcos }).toEqual({ tarefa: fim, entregas: 0, pronta: false, marcos: 0 });
+      expect(await ficou("trabalhadores_relatorios")).toBe(0);
+      expect(resposta).toBe("execucao_encerrada: Esta execução já terminou. Encerre.");
+      // A entrega em texto passa pela mesma porta.
+      expect(await erro(entregar({ ...t, organization_id: e.org, tarefa_id: ctx.tarefaId }))).toBe("trabalhadores_execucao_encerrada");
+      // A que ainda estava parando solta a vaga, e a tarefa fica como a pessoa deixou.
+      await encerrar(t);
+      expect(await tarefa(ctx.tarefaId)).toBe(fim);
+    });
+
+    it("pausada com a execução ainda parando, a entrega entra e o marco anda", async () => {
+      const { e, ctx, pergunta, prova } = await lida();
+      const t = await rodando(ctx);
+      const admin = encerraAntesDaEntrega(() => mudar(e, ctx.tarefaId, "pausar"));
+      await entregarAnalise({ ...ctx, admin }, analise([achado([prova(pergunta)])]));
+      expect(await valor("select situacao from public.trabalhadores_execucoes where id = $1", [ctx.execucaoId])).toBe("parando");
+      const quantos = (tabela: string) => valor<number>(`select count(*)::int from public.${tabela} where organization_id = $1`, [e.org]);
+      expect([await quantos("trabalhadores_entregas"), await quantos("trabalhadores_marcos")]).toEqual([1, 1]);
+      await encerrar(t);
+      expect(await tarefa(ctx.tarefaId)).toBe("pausada");
+    });
+  });
+
   it("versão do agente vem do registro de envio; sem registro ou com duas, fica desconhecida", async () => {
     const { e, p, ctx, resposta, prova } = await lida();
     const outraFala = await responder(e, p, "2026-03-12T12:06:00Z", { body: "Outra fala." });
@@ -1154,6 +1262,13 @@ describe("ver e agir", () => {
     expect((await ver()).cobertura.anexos_nao_lidos).toBe(0);
     await semGatilhos("update public.trabalhadores_relatorios set cobertura = null where id = $1", [analise_id]);
     expect((await ver()).cobertura).toMatchObject({ no_periodo: 1, inteiras: 1, anexos_nao_lidos: null });
+  });
+
+  it("a da primeira versão, concluída sem entrega gravada, continua aberta a quem a tinha", async () => {
+    const { ctx, analise_id, ver } = await entregue();
+    await pool.query("delete from public.trabalhadores_entregas where ref_id = $1", [analise_id]);
+    await semGatilhos("update public.trabalhadores_execucoes set situacao = 'concluida' where id = $1", [ctx.execucaoId]);
+    expect(await ver()).toMatchObject({ id: analise_id, titulo: null, achados: [{}] });
   });
 
   it("cada pessoa responde por si; a tarefa nasce uma vez, mesmo com dois cliques", async () => {

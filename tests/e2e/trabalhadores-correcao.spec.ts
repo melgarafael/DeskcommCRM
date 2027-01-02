@@ -99,6 +99,52 @@ test("a proposta rejeitada não muda nada", async ({ page }) => {
   await fotografar(page, "3-rejeitada");
 });
 
+test("o trabalhador pede um teste, para, e volta sozinho para ler o resultado", async ({ page }) => {
+  await entrar(page, c);
+  const tela = page.getByRole("main");
+  const tarefa = await pedirPelaTela(page, { pedido: "Ensine o atendente a falar de parcelamento e teste antes.", tipo: "Preparar mudanças" });
+  await trabalhar(async (e) => {
+    const { proposta_id } = await e.usar<{ proposta_id: string }>("trabalho_propor", {
+      operacao: "agente.alterar",
+      titulo: "Ensinar e testar",
+      justificativa: "O cliente perguntou e ficou sem resposta.",
+      conteudo: { agent_id: agente.agente, instrucoes: { anexar_ao_final: LICAO } },
+    });
+    const pedido = await e.usar<{ volta_com_o_resultado: boolean }>("trabalho_ensaiar", { proposta_id, casos: [{ pergunta: PERGUNTA }] });
+    expect(pedido.volta_com_o_resultado).toBe(true);
+  });
+  await page.reload();
+  await expect(tela.getByText("Esperando o teste terminar.")).toBeVisible();
+  await expect(tela.getByRole("link", { name: "Acompanhar o teste" })).toBeVisible();
+  await fotografar(page, "3-espera-o-teste");
+
+  const [proposta] = await lerLinhas("trabalhadores_propostas", c.org, "id", { tarefa_id: tarefa });
+  const doTeste = { proposta_id: proposta!.id };
+  await expect
+    .poll(async () => (await baterRelogio(ia.url), (await lerLinhas("trabalhadores_ensaios", c.org, "situacao", doTeste))[0]!.situacao), { timeout: 120_000 })
+    .toBe("concluido");
+  await page.reload();
+  await expect(tela.getByText("O teste terminou, e o trabalhador voltou.")).toBeVisible();
+  await fotografar(page, "3-voltou-com-o-teste");
+  await abrirProposta(page, proposta!.id as string);
+  await expect(tela.getByText("O trabalhador está lendo o resultado do teste.")).toBeVisible();
+  await expect(tela.getByRole("button", { name: "Aprovar e aplicar", exact: true })).toBeVisible();
+  await fotografar(page, "3-proposta-sendo-relida");
+
+  await trabalhar(async (e) => {
+    const { testes } = await e.usar<{ testes: { ensaio_id: string; situacao: string }[] }>("trabalho_ver");
+    expect(testes).toMatchObject([{ situacao: "concluido" }]);
+    await e.usar("trabalho_ver_ensaio", { ensaio_id: testes[0]!.ensaio_id });
+    await e.usar("trabalho_concluir", { titulo: "O que o teste mostrou", resumo: "A resposta sobre parcelamento melhorou na pergunta testada." });
+  });
+  expect(await lerLinhas("trabalhadores_execucoes", c.org, "situacao", { tarefa_id: tarefa })).toEqual([{ situacao: "concluida" }, { situacao: "concluida" }]);
+  await page.reload();
+  await expect(tela.getByText("O trabalhador está lendo o resultado do teste.")).toHaveCount(0);
+  await tela.getByLabel("Comentário").fill("Vamos fazer pela correção do achado.");
+  await tela.getByRole("button", { name: "Rejeitar" }).click();
+  await expect(tela.getByText("Rejeitada", { exact: true })).toBeVisible();
+});
+
 test("do achado à versão nova, e de volta", async ({ page, browser }) => {
   await entrar(page, c);
   const tela = page.getByRole("main");
@@ -149,12 +195,14 @@ test("do achado à versão nova, e de volta", async ({ page, browser }) => {
   await tela.getByRole("button", { name: "Testar antes de aprovar" }).click();
   await page.waitForURL(/\/ensaios\/[0-9a-f-]{36}$/);
   const ensaio = page.url();
+  const doTeste = { proposta_id: proposta };
+  const antes = ia.chamadas();
   await expect
-    .poll(async () => (await baterRelogio(ia.url), (await lerLinhas("trabalhadores_ensaios", c.org, "situacao"))[0]!.situacao), { timeout: 120_000 })
+    .poll(async () => (await baterRelogio(ia.url), (await lerLinhas("trabalhadores_ensaios", c.org, "situacao", doTeste))[0]!.situacao), { timeout: 120_000 })
     .toMatch(/concluido|falhou/);
-  expect(await lerLinhas("trabalhadores_ensaios", c.org, "situacao")).toEqual([{ situacao: "concluido" }]);
+  expect(await lerLinhas("trabalhadores_ensaios", c.org, "situacao", doTeste)).toEqual([{ situacao: "concluido" }]);
   // Quatro respostas e duas comparações passaram pelo fornecedor, e nenhuma mensagem saiu.
-  expect(ia.chamadas()).toBeGreaterThanOrEqual(6);
+  expect(ia.chamadas() - antes).toBeGreaterThanOrEqual(6);
   expect(await lerLinhas("messages", c.org, "id", { direction: "outbound" })).toHaveLength(0);
   await expect(tela.getByText("Em 2 perguntas, a versão nova foi melhor em 1, igual em 0 e pior em 1.")).toBeVisible({ timeout: 30_000 });
   for (const texto of ["Vou verificar com a equipe.", PARCELA, ENTREGA, "Fale com a equipe sobre a entrega."]) {

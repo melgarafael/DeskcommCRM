@@ -201,7 +201,7 @@ function Atribuir({ tarefa }: { tarefa: TarefaDetalhe }) {
 }
 
 function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
-  const { t } = useFormato();
+  const { t, tag, fuso } = useFormato();
   const motivo = useMotivo();
   const titulo = useTitulo();
   // Com o texto apagado, o servidor não aceita mais resposta: a pergunta fica só na conversa.
@@ -248,7 +248,7 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
       ) : null}
       {x.situacao === "na_fila" && (x.falta || x.motivo) && x.tipo !== "contribuir" ? (
         <Aviso
-          titulo={t("Ainda não começou.")}
+          titulo={x.falta_ate ? t("Esperando a conta.") : t("Ainda não começou.")}
           acao={
             x.falta === "trabalhador_pausado" ? (
               <Button asChild variant="outline">
@@ -261,8 +261,26 @@ function OQueFaltaDeVoce({ tarefa: x }: { tarefa: TarefaDetalhe }) {
             ) : null
           }
         >
-          {x.falta ? `${t(FALTA_PARA_COMECAR[x.falta])}.` : x.motivo === "conta_de_outra_pessoa" ? <EsperaPelaConta tarefa={x} /> : t(esperaConhecida(x.motivo))}
+          {x.falta_ate
+            ? t("O limite de uso da conta foi atingido. A tarefa espera até {data} e continua sozinha.").replace("{data}", dataHora(x.falta_ate, tag, fuso))
+            : x.falta ? `${t(FALTA_PARA_COMECAR[x.falta])}.` : x.motivo === "conta_de_outra_pessoa" ? <EsperaPelaConta tarefa={x} /> : t(esperaConhecida(x.motivo))}
           {naConfiguracao && !administra ? <p>{t("Só um administrador muda isso. Peça a quem administra a empresa.")}</p> : null}
+        </Aviso>
+      ) : null}
+      {x.teste ? (
+        <Aviso
+          titulo={x.teste.momento === "esperando" ? t("Esperando o teste terminar.") : t("O teste terminou, e o trabalhador voltou.")}
+          acao={
+            <Button asChild variant="outline">
+              <Link href={`/app/trabalhadores/ensaios/${x.teste.ensaio_id}`}>{x.teste.momento === "esperando" ? t("Acompanhar o teste") : t("Ver o teste")}</Link>
+            </Button>
+          }
+        >
+          {x.teste.momento === "esperando"
+            ? t("O trabalhador pediu um teste e continua sozinho quando o resultado sair.")
+            : x.teste.situacao === "concluido"
+              ? t("Ele vai ler o resultado e dizer o que fazer com a mudança.")
+              : t("O teste parou antes de comparar as respostas. Ele não diz se a mudança é boa, e o trabalhador vai contar o que faltou.")}
         </Aviso>
       ) : null}
       {x.situacao === "pausada" && x.motivo ? (

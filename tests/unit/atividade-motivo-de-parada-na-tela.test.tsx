@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "@/app/app/webhooks/_components/ActivityTab";
 import type { AutomationRuleRunRow } from "@/hooks/webhooks/useAutomationRules";
+import { resultadoParaRecibo } from "@/lib/automation/resultado-para-recibo";
 
 /**
  * A PROVA DE TELA DA #1090 — o que quem opera a automação lê na aba Atividade.
@@ -95,6 +96,17 @@ describe("aba Atividade: o motivo de parada chega em português, com o detalhe t
     expect(tela).toContain("Não deu para saber quem atende este contato");
     // E o identificador de máquina saiu da tela de quem atende.
     expect(tela).not.toMatch(CODIGO_CRU);
+  });
+
+  // #7581: a tarefa pulada aparecia como «Falhou» com uma frase que não dizia o que faltava.
+  it.each([
+    ["tarefa_sem_negocio", "este evento não trouxe nenhum negócio"],
+    ["contato_sem_carteira", "este contato não tem um"],
+  ])("a tarefa pulada por %s diz o que faltou, sem o código", (reason, frase) => {
+    const tela = telaDaAba(corrida([resultadoParaRecibo({ type: "create_task", status: "skipped", detail: { reason } })]));
+    expect(tela).toContain("A tarefa não foi criada");
+    expect(tela).toContain(frase);
+    expect(tela).not.toContain(reason);
   });
 
   it("o detalhe do erro aparece ROTULADO e DEPOIS da frase", () => {

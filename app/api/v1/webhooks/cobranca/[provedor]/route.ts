@@ -37,6 +37,9 @@ const DESCONHECIDOS_POR_MINUTO = 120;
 
 type Rota = { params: Promise<{ provedor: string }> };
 
+/** Quem ASSINA o corpo de cada aviso, com carimbo de hora: um segredo vazado não forja aviso velho nem novo sem a chave. */
+const PROVEDORES_QUE_ASSINAM: ReadonlySet<ProvedorDeCobranca> = new Set(["stripe", "polar"]);
+
 export async function POST(req: NextRequest, { params }: Rota) {
   const requestId = randomUUID();
   const naoExiste = () => fail("not_found", "Not found", 404, { requestId });
@@ -47,11 +50,12 @@ export async function POST(req: NextRequest, { params }: Rota) {
   if (!(await moduloLigado(admin, "cobranca"))) return naoExiste();
   const segredo = await segredoDoWebhook(provedor);
   if (!segredo) return naoExiste();
-  // Só a Stripe ASSINA (o cabeçalho é assinatura, não credencial). O Asaas manda o
+  // Stripe e Polar ASSINAM (o cabeçalho é assinatura, não credencial). O Asaas manda o
   // token estático no `asaas-access-token` — a credencial inteira, que nunca é
   // gravada (spec §2.4). Ler `stripe-signature` de um aviso do Asaas gravaria o
   // que quem chamou quisesse.
-  const assinatura = provedor === "stripe" ? req.headers.get("stripe-signature") : null;
+  const assinatura =
+    provedor === "stripe" ? req.headers.get("stripe-signature") : provedor === "polar" ? req.headers.get("webhook-signature") : null;
 
   const lido = await lerCorpoComTeto(req, LIMITE_DO_CORPO, { requestId, acimaDoTeto: "Aviso grande demais." });
   if (!lido.ok) return lido.response;
@@ -123,8 +127,8 @@ export async function POST(req: NextRequest, { params }: Rota) {
     }
   }
   const org = dona?.organization_id ?? null;
-  if (!org && provedor !== "stripe") {
-    // Só a Stripe assina cada aviso. Asaas e Efi autenticam por token ESTÁTICO:
+  if (!org && !PROVEDORES_QUE_ASSINAM.has(provedor)) {
+    // Stripe e Polar assinam cada aviso (com carimbo de hora). Asaas e Efi autenticam por token ESTÁTICO:
     // vazado, ele autentica avisos de clientes que não existem, e cada um viraria
     // uma linha nova. Acima do balde, 200 SEM gravar: 429 faria o provedor
     // interromper a fila, e com ela os avisos verdadeiros; o

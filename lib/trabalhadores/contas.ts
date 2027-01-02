@@ -46,6 +46,7 @@ export interface LinhaDeConta {
   valida_ate: string | null;
   situacao_em: string;
   sessao: string | null;
+  limite_ate: string | null;
 }
 
 /** As que valem para alguma coisa: desconectada é histórico, e reaparece quando a pessoa conecta de novo. */
@@ -53,7 +54,7 @@ export function contasDaEmpresa(admin: SupabaseClient, orgId: string): Promise<L
   return ler<LinhaDeConta[]>(
     admin
       .from("trabalhadores_contas")
-      .select("id, titular, programa, modalidade, credential_id, situacao, conectada_em, valida_ate, situacao_em, sessao")
+      .select("id, titular, programa, modalidade, credential_id, situacao, conectada_em, valida_ate, situacao_em, sessao, limite_ate")
       .eq("organization_id", orgId)
       .neq("situacao", "desconectada")
       .order("conectada_em", { ascending: true }),
@@ -61,12 +62,15 @@ export function contasDaEmpresa(admin: SupabaseClient, orgId: string): Promise<L
   );
 }
 
+/** `ate`: quando a conta de `titular` volta. Só serve à tarefa pedida por ele: a de outra pessoa não roda nela. */
+type Falta = { falta: FaltaParaComecar; ate: string | null; titular: string | null };
+
 /**
  * O que falta para cada trabalhador pegar uma tarefa da fila; quem não aparece no mapa está pronto. As condições
  * são as de `fn_trabalhadores_reivindicar`, que não diz nada de quem ela deixa de fora.
  */
-export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string, trabalhadores: string[]): Promise<Map<string, FaltaParaComecar>> {
-  const faltas = new Map<string, FaltaParaComecar>();
+export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string, trabalhadores: string[]): Promise<Map<string, Falta>> {
+  const faltas = new Map<string, Falta>();
   if (trabalhadores.length === 0) return faltas;
   const [equipe, contas, executores] = await Promise.all([
     ler<Array<{ id: string; situacao: string; arquivado_em: string | null; programa: Programa; modalidade: Modalidade; conta_id: string | null }>>(
@@ -81,9 +85,12 @@ export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string,
     const dele = contas.filter(
       (c) => c.programa === q.programa && c.modalidade === q.modalidade && (q.conta_id === null || c.id === q.conta_id || c.modalidade === "conta"),
     );
+    const noLimite = (c: LinhaDeConta) => c.limite_ate !== null && Date.parse(c.limite_ate) > Date.now();
+    const limitada = dele.find((c) => c.situacao === "limite_atingido" || (c.situacao === "conectada" && noLimite(c)));
     const pronta = dele.some(
       (c) =>
         c.situacao === "conectada" &&
+        !noLimite(c) &&
         (c.valida_ate === null || Date.parse(c.valida_ate) > Date.now()) &&
         // Na conta, a entrada do servidor também precisa ser a que a pessoa ligou.
         (c.modalidade === "conta" ? programa?.conta === "conectada" : c.credential_id !== null),
@@ -96,10 +103,10 @@ export async function oQueFaltaParaComecar(admin: SupabaseClient, orgId: string,
           ? "programa_parado"
           : q.modalidade === "simulada" || pronta
             ? null
-            : dele.some((c) => c.situacao === "limite_atingido")
+            : limitada
               ? "limite_da_conta"
               : "sem_conta";
-    if (falta) faltas.set(q.id, falta);
+    if (falta) faltas.set(q.id, { falta, ate: falta === "limite_da_conta" && limitada && noLimite(limitada) ? limitada.limite_ate : null, titular: limitada?.titular ?? null });
   }
   return faltas;
 }
@@ -135,7 +142,7 @@ export async function contasEExecutor(admin: SupabaseClient, orgId: string, eu: 
   const pessoas = await nomesDosAtendentesCom(admin, orgId, contas.map((c) => c.titular));
   return {
     contas: contas.map(
-      ({ titular, situacao_em: _em, sessao: _sessao, credential_id: _chave, ...c }): ContaConectada => ({
+      ({ titular, situacao_em: _em, sessao: _sessao, credential_id: _chave, limite_ate: _limite, ...c }): ContaConectada => ({
         ...c,
         titular: referencia(titular, pessoas)!,
         minha: titular === eu,
@@ -234,6 +241,7 @@ export async function conectarConta(admin: SupabaseClient, orgId: string, titula
         situacao: "conectada",
         resumo,
         sessao,
+        limite_ate: null,
         conectada_em: agora,
         valida_ate,
         situacao_em: agora,

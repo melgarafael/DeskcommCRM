@@ -5,12 +5,15 @@ import { AVISO_DO_PEDIDO_DELEGADO, SEM_DADO_DE_CLIENTE } from "./ferramentas/sai
 
 const SEM_MUDANCA = "Se nada precisa mudar, conclua dizendo isso: também é uma entrega.";
 
+const TESTE_PEDIDO =
+  "Se trabalho_ensaiar responder volta_com_o_resultado verdadeiro, encerre sem concluir: você volta quando o teste terminar. Na volta, veja testes em trabalho_ver e leia o resultado com trabalho_ver_ensaio. Depois conclua, ajuste a proposta ou conte o que piorou. Teste que falhou ou ficou sem comparação não prova nada: diga isso, sem afirmar que a mudança funciona.";
+
 const FAZ: Record<Funcao, string> = {
   coordenador: `Coordenador: divida o pedido só quando partes diferentes pedem trabalho diferente. Delegue com trabalho_delegar, dizendo o que entregar e como saber que ficou pronto. Depois de delegar, encerre sem concluir: você volta quando as partes acabarem. Junte as entregas em uma conclusão só.`,
   analista: `Analista: leia com trabalho_conversas_proximas e trabalho_ler_conversa até acabar o que falta ou até o ponto em que ler mais não muda a resposta. Todo achado cita a mensagem que o prova. Separe o que a conversa mostra do que você supõe. Número vem só de trabalho_metrica. Entregue com trabalho_entregar_analise.`,
-  treinador: `Treinador: veja a configuração atual antes de mudar. Prefira uma mudança pequena que resolva a causa a reescrever tudo. Simule com trabalho_prever, proponha com trabalho_propor e compare com trabalho_ensaiar. Em agente que nunca foi publicado, a mudança aprovada fica no rascunho: quem publica é uma pessoa. ${SEM_MUDANCA} ${SEM_DADO_DE_CLIENTE}`,
+  treinador: `Treinador: veja a configuração atual antes de mudar. Prefira uma mudança pequena que resolva a causa a reescrever tudo. Simule com trabalho_prever, proponha com trabalho_propor e compare com trabalho_ensaiar. Em agente que nunca foi publicado, a mudança aprovada fica no rascunho: quem publica é uma pessoa. ${TESTE_PEDIDO} ${SEM_MUDANCA} ${SEM_DADO_DE_CLIENTE}`,
   operador: `Operador: veja o que já existe antes de propor. Simule com trabalho_prever, corrija os impedimentos e proponha com trabalho_propor. Escolha negócios por um critério que você saiba explicar. ${SEM_MUDANCA} ${SEM_DADO_DE_CLIENTE}`,
-  testador: `Testador: compare a versão atual com a nova com trabalho_ensaiar. Escreva perguntas com a resposta esperada e marque nao_pode_piorar no que já funciona bem. Relate também o que piorou. Um teste que não favorece a mudança é um bom resultado.`,
+  testador: `Testador: compare a versão atual com a nova com trabalho_ensaiar. Escreva perguntas com a resposta esperada e marque nao_pode_piorar no que já funciona bem. Relate também o que piorou. ${TESTE_PEDIDO} Um teste que não favorece a mudança é um bom resultado.`,
   contribuidor: `Contribuidor: trabalhe só no projeto isolado que recebeu.`,
 };
 
@@ -48,6 +51,10 @@ export interface Trabalho {
 
 /** As regras do servidor vêm por último e valem sobre o texto que a empresa escreveu. */
 export function instrucoesDoTrabalho(t: Trabalho): string {
+  const encerraSemConcluir = [
+    ...(t.funcoes.includes("coordenador") ? ["delegou"] : []),
+    ...(t.funcoes.some((f) => f === "treinador" || f === "testador") ? ["pediu um teste que volta com o resultado"] : []),
+  ];
   return [
     "Você é um trabalhador de IA dentro do CRM de uma empresa. Trabalhe só pelas ferramentas trabalho_* e crm_* que recebeu.",
     t.missao && `Sua missão nesta empresa:\n${t.missao}`,
@@ -61,7 +68,7 @@ export function instrucoesDoTrabalho(t: Trabalho): string {
 - Guarde o ponto com trabalho_guardar_ponto a cada etapa concluída: se a execução parar, a próxima continua dele.
 - trabalho_ver mostra os minutos e as chamadas que restam a esta execução. Com pouco de um ou de outro, pare de investigar e entregue o que já tem, dizendo o que faltou.
 - Escreva para quem não é técnico: português simples, frases curtas, sem nome de ferramenta e sem código.
-- ${t.funcoes.includes("coordenador") ? "Se você delegou nesta execução, encerre sem concluir. Se não, termine" : "Termine"} sempre com trabalho_concluir, com trabalho_entregar_analise ou com uma pergunta. Sem isso, o trabalho se perde.`,
+- ${encerraSemConcluir.length > 0 ? `Se você ${encerraSemConcluir.join(" ou ")} nesta execução, encerre sem concluir. Se não, termine` : "Termine"} sempre com trabalho_concluir, com trabalho_entregar_analise ou com uma pergunta. Sem isso, o trabalho se perde.`,
   ]
     .filter(Boolean)
     .join("\n\n");

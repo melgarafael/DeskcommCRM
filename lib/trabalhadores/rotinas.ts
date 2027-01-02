@@ -428,6 +428,7 @@ export async function impedimento(
   admin: SupabaseClient, orgId: string, r: Pick<LinhaDaRotina, "id" | "situacao" | "criada_por" | "trabalhador_id" | "parametros">,
 ): Promise<string | null> {
   if (r.situacao !== "ativa") return "rotina_pausada";
+  if (r.motivo_pausa === "login_vencido") return "login_vencido";
   const autorVale = await chamar<boolean>(admin, "fn_trabalhadores_autor_vale", { p_org: orgId, p_autor: r.criada_por });
   if (!autorVale) return "autor_sem_acesso";
   const trabalhador = await ler<{ id: string } | null>(

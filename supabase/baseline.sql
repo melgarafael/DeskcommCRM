@@ -14892,7 +14892,8 @@ alter table public.webhook_events_log
     -- nasce com organization_id nulo e corpo {id,type}: é ponteiro, nunca o
     -- corpo do provedor, e fica invisível ao tenant pela própria policy.
     -- (migration 9418) o Efi Bank entra no mesmo encaixe (issue #4056).
-    'stripe', 'asaas', 'efi',
+    -- (migration 9835) o Polar também (cobrança em dólar, repasse fora do Brasil).
+    'stripe', 'asaas', 'efi', 'polar',
     -- (migration 9342, #3486) o robô do Telegram. Sem ele aqui, todo update do
     -- robô logava "não consegui abrir a linha" e o corpo cru não era guardado
     -- (medido na prova de tela). O corpo do update não carrega o token.
@@ -48157,7 +48158,7 @@ create table if not exists public.cobranca_assinaturas (
   plano_agendado_id uuid references public.cobranca_planos(id) on delete restrict,
   estado text not null default 'trial' check (estado in ('trial', 'ativa', 'em_atraso', 'cancelada')),
   trial_ate timestamptz,
-  provedor text check (provedor in ('stripe', 'asaas', 'efi')),
+  provedor text check (provedor in ('stripe', 'asaas', 'efi', 'polar')),
   modo text check (modo in ('teste', 'producao')),
   provedor_cliente_id text,
   provedor_assinatura_id text,
@@ -48223,7 +48224,7 @@ alter table public.cobranca_assinaturas
   drop constraint if exists cobranca_assinaturas_provedor_check;
 alter table public.cobranca_assinaturas
   add constraint cobranca_assinaturas_provedor_check check (provedor in (
-    'stripe', 'asaas', 'efi'
+    'stripe', 'asaas', 'efi', 'polar'
   ));
 
 -- Zero leitores em app, lib, workers, components, hooks e scripts (só os tipos);
@@ -49790,7 +49791,9 @@ grant execute on function public.fn_mesclar_contatos(uuid, uuid, uuid[]) to auth
 -- reemitir é inofensivo). Parcial: o arquivo dos canais não muda. Nenhuma
 -- linha desses provedores existia antes do CHECK acima, então não há o que
 -- deduplicar antes de criar o índice.
--- Recriado quando o predicado não cobre 'efi' (migration 9418): `if not exists`
+-- Recriado quando o predicado não cobre o provedor mais novo — 'efi' na
+-- migration 9418, 'polar' na 9835 (a guarda mira o último: quem não tem o
+-- último pode não ter nenhum dos anteriores, e o recriado leva todos): `if not exists`
 -- deixaria quem atualiza com o índice antigo, e o aviso do Efi sem 23505.
 -- Linha do Efi só existe depois que o CHECK a aceita, e ela nasce sob este
 -- índice: não há o que deduplicar antes de recriá-lo.
@@ -49798,12 +49801,12 @@ do $$
 begin
   if exists (select 1 from pg_indexes
              where schemaname = 'public' and indexname = 'uniq_webhook_events_log_cobranca'
-               and indexdef not like '%''efi''%') then
+               and indexdef not like '%''polar''%') then
     drop index public.uniq_webhook_events_log_cobranca;
   end if;
   create unique index if not exists uniq_webhook_events_log_cobranca
     on public.webhook_events_log (provider, external_id)
-    where provider in ('stripe', 'asaas', 'efi');
+    where provider in ('stripe', 'asaas', 'efi', 'polar');
 end $$;
 
 -- ── D. quem a reconciliação relê: um predicado só ────────────────────────────
@@ -103021,7 +103024,7 @@ end;
 $$;
 revoke execute on function public.fn_recebimentos_do_contato_redigidos() from public, anon, authenticated;
 
--- ---- módulo opcional Trabalhadores (migrations 9842 e 9853) ----
+-- ---- módulo opcional Trabalhadores (migrations 9842, 9853, 9860 e 9861) ----
 create or replace function public.fn_trabalhadores_provisionar()
 returns void language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
@@ -103197,6 +103200,8 @@ begin
     on public.trabalhadores_contas (programa) where modalidade = 'conta' and situacao <> 'desconectada';
   -- De qual entrada na conta, no servidor, esta ligação nasceu. Entrou alguém de novo: a marca é outra, e a ligação espera o código.
   alter table public.trabalhadores_contas add column if not exists sessao text;
+  -- Até quando o fornecedor recusa esta conta por limite de uso. Nulo ou no passado: nada a segura.
+  alter table public.trabalhadores_contas add column if not exists limite_ate timestamptz;
 
   alter table public.trabalhadores_equipe
     drop constraint if exists trabalhadores_equipe_papel_check,
@@ -104064,6 +104069,11 @@ begin
   drop trigger if exists trg_trabalhadores_texto_redigido on public.trabalhadores_entregas;
   create trigger trg_trabalhadores_texto_redigido before insert or update of titulo, resumo, conteudo on public.trabalhadores_entregas
     for each row execute function public.fn_trabalhadores_texto_redigido('titulo', 'resumo', 'conteudo');
+  -- Pela ordem do nome, vem depois do gatilho acima, que já segura a tarefa: quem encerra a execução espera, e esta a vê como ficou.
+  -- A entrega da proposta fica de fora: o servidor a refaz depois, com a execução já encerrada.
+  drop trigger if exists trg_trabalhadores_vem_a_tempo on public.trabalhadores_entregas;
+  create trigger trg_trabalhadores_vem_a_tempo before insert on public.trabalhadores_entregas
+    for each row when (new.execucao_id is not null and new.tipo <> 'proposta') execute function public.fn_trabalhadores_vem_a_tempo();
   drop trigger if exists trg_trabalhadores_texto_redigido on public.trabalhadores_propostas;
   create trigger trg_trabalhadores_texto_redigido before insert or update of titulo, justificativa, conteudo on public.trabalhadores_propostas
     for each row execute function public.fn_trabalhadores_texto_redigido('titulo', 'justificativa', 'conteudo');
@@ -104763,14 +104773,69 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_filhas_abertas(uuid, uuid) from public, anon, authenticated, service_role;
 
--- A pessoa respondeu ou pediu ajuste depois que a última execução começou: isso ainda precisa ser lido.
+-- O teste que o trabalhador pediu nesta tarefa e que o traz de volta. 'aberto': ainda compara. 'por_ler': terminou depois que a
+-- última execução começou, e ninguém leu. Só conta o pedido que o aplicativo marcou com `volta`; o de uma pessoa não tem a marca.
+-- Proposta já decidida não espera mais teste. A execução que deixou uma análise pela metade falha, com teste pedido ou não.
+-- O aplicativo encerra em uma hora o teste parado. As 24 horas são para quando nem ele roda, ou o módulo está desligado: a
+-- tarefa, e a mãe que espera por ela, não ficam presas.
+create or replace function public.fn_trabalhadores_teste_pedido(p_org uuid, p_tarefa uuid)
+returns text language plpgsql stable security definer set search_path = public, pg_temp as $f$
+declare
+  v_comecou bigint;
+begin
+  select max(seq) into v_comecou from public.trabalhadores_eventos
+   where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('execucao_iniciada', 'execucao_retomada');
+  return (
+    with pedidos as (
+      select n.situacao in ('na_fila', 'rodando') and v.created_at > now() - interval '24 hours' as aberto,
+             greatest(v.seq, (select max(f.seq) from public.trabalhadores_eventos f
+                               where f.organization_id = p_org and f.tarefa_id = p_tarefa and f.tipo = 'ensaio_concluido'
+                                 and f.dados ->> 'ensaio_id' = v.dados ->> 'ensaio_id'
+                                 -- Depois do prazo ela já voltou sem ele: o teste que fecha mais tarde não a traz outra vez.
+                                 and f.created_at <= v.created_at + interval '24 hours')) as ultimo
+        from public.trabalhadores_eventos v
+        join public.trabalhadores_ensaios n on n.organization_id = v.organization_id and n.id::text = v.dados ->> 'ensaio_id'
+        left join public.trabalhadores_propostas p on p.organization_id = n.organization_id and p.id = n.proposta_id
+       where v.organization_id = p_org and v.tarefa_id = p_tarefa and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
+         and (n.proposta_id is null or p.situacao = 'em_revisao')
+         and not exists (select 1 from public.trabalhadores_relatorios r where r.organization_id = p_org and r.execucao_id = v.execucao_id
+                            and not exists (select 1 from public.trabalhadores_entregas g
+                                             where g.organization_id = p_org and g.execucao_id = r.execucao_id))
+    )
+    select case when bool_or(aberto) then 'aberto' when bool_or(ultimo > v_comecou) then 'por_ler' end from pedidos);
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_teste_pedido(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- Esta execução só existe porque um teste terminou: ninguém pediu mais nada desde que ela abriu. Quem a abre diz isso em
+-- `tarefa_liberada`.
+create or replace function public.fn_trabalhadores_so_o_teste(p_org uuid, p_execucao uuid)
+returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
+begin
+  return exists (
+    select 1 from public.trabalhadores_execucoes e
+      join public.trabalhadores_eventos v on v.organization_id = e.organization_id and v.tarefa_id = e.tarefa_id and v.execucao_id = e.id
+     where e.organization_id = p_org and e.id = p_execucao and v.tipo = 'tarefa_liberada' and v.dados ->> 'motivo' = 'teste_terminou'
+       and not exists (select 1 from public.trabalhadores_comentarios c
+                        where c.organization_id = p_org and c.tarefa_id = e.tarefa_id and c.tipo in ('resposta', 'pedido_de_ajuste')
+                          and c.created_at > v.created_at));
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_so_o_teste(uuid, uuid) from public, anon, authenticated, service_role;
+
+-- O que ainda precisa ser lido: a resposta ou o pedido de ajuste que uma pessoa fez depois que a última execução começou, ou o
+-- teste que terminou desde então. Com pergunta em aberto ou parte delegada em andamento, o teste espera: a volta delas o lê.
 create or replace function public.fn_trabalhadores_pedido_novo(p_org uuid, p_tarefa uuid)
 returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
 begin
   return exists (select 1 from public.trabalhadores_comentarios
                   where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('resposta', 'pedido_de_ajuste')
                     and created_at > (select max(iniciada_em) from public.trabalhadores_execucoes
-                                       where organization_id = p_org and tarefa_id = p_tarefa));
+                                       where organization_id = p_org and tarefa_id = p_tarefa))
+      -- Sem teste, a resposta é não, nunca nulo: quem chama pergunta `not`.
+      or (coalesce(public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) = 'por_ler', false)
+          and public.fn_trabalhadores_pendencia(p_org, p_tarefa) is distinct from 'aguardando_resposta'
+          and not public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa));
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_pedido_novo(uuid, uuid) from public, anon, authenticated, service_role;
@@ -104916,7 +104981,8 @@ begin
   if exists (select 1 from public.trabalhadores_avaliacoes where organization_id = p_org and tarefa_id = p_tarefa
               and situacao = 'agendada')
      or exists (select 1 from public.trabalhadores_propostas where organization_id = p_org and tarefa_id = p_tarefa
-                 and medicao_pendente_desde is not null) then return 'acompanhando'; end if;
+                 and medicao_pendente_desde is not null)
+     or public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) = 'aberto' then return 'acompanhando'; end if;
   return null;
 end;
 $f$;
@@ -104964,7 +105030,8 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_encerrar_tarefa(uuid, uuid, text, text, uuid) from public, anon, authenticated, service_role;
 
--- `filhas_terminaram` só acorda a mãe que estava esperando por elas, e quando não resta nenhuma.
+-- `filhas_terminaram` só acorda a mãe que estava esperando por elas, e quando não resta nenhuma. `teste_terminou` só acorda quem
+-- pediu o teste e ainda não o leu, e nunca o que a varredura cancelaria em seguida: a proposta aberta iria junto.
 create or replace function public.fn_trabalhadores_acordar(p_org uuid, p_tarefa uuid, p_motivo text, p_autor uuid default null)
 returns uuid language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
@@ -104979,6 +105046,13 @@ begin
     return null;
   end if;
   if p_motivo = 'filhas_terminaram' and (v_situacao <> 'bloqueada' or public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa)) then
+    return null;
+  end if;
+  if p_motivo = 'teste_terminou' and (not public.fn_trabalhadores_pedido_novo(p_org, p_tarefa)
+       or public.fn_trabalhadores_limite_apagado(p_org, p_tarefa)
+       or exists (select 1 from public.trabalhadores_tarefas where organization_id = p_org and id = p_tarefa and redigido_em is not null)
+       or public.fn_trabalhadores_papel(p_org, (select id from public.trabalhadores_execucoes where organization_id = p_org
+            and tarefa_id = p_tarefa order by tentativa desc limit 1)) is null) then
     return null;
   end if;
   v_execucao := public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
@@ -105056,23 +105130,52 @@ declare
   v_situacao text;
   v_redigido_em timestamptz;
   v_pendencia text;
+  v_motivo text;
+  v_aberta record;
 begin
   select situacao, redigido_em into v_situacao, v_redigido_em from public.trabalhadores_tarefas
    where organization_id = p_org and id = p_tarefa for update;
-  if v_situacao is null or v_situacao in ('concluida', 'falhou', 'cancelada', 'pausada')
-     or exists (select 1 from public.trabalhadores_execucoes where organization_id = p_org and tarefa_id = p_tarefa
-                 and situacao in ('na_fila', 'rodando', 'parando')) then
+  if v_situacao is null or v_situacao in ('concluida', 'falhou', 'cancelada', 'pausada') then return; end if;
+  select id, situacao into v_aberta from public.trabalhadores_execucoes
+   where organization_id = p_org and tarefa_id = p_tarefa and situacao in ('na_fila', 'rodando', 'parando');
+  if found then
+    -- Ia só ler um teste que já não interessa, como o de uma proposta decidida: sai da fila, e `fechar` assenta a tarefa.
+    if v_aberta.situacao = 'na_fila' and public.fn_trabalhadores_so_o_teste(p_org, v_aberta.id)
+       and public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) is distinct from 'por_ler' then
+      perform public.fn_trabalhadores_fechar(p_org, v_aberta.id, 'cancelada', null);
+    end if;
     return;
   end if;
   v_pendencia := public.fn_trabalhadores_pendencia(p_org, p_tarefa);
-  if v_pendencia is null and v_redigido_em is null and exists (
+  if v_pendencia is null and v_redigido_em is null then
+    -- As filhas, ou o teste, terminaram enquanto ela esperava outra coisa: falta ler o que trouxeram.
+    v_motivo := case when exists (
        select 1 from public.trabalhadores_tarefas where organization_id = p_org and tarefa_mae_id = p_tarefa
           and encerrada_em > (select max(terminada_em) from public.trabalhadores_execucoes
-                               where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null)) then
-    -- As filhas terminaram enquanto ela esperava uma pessoa: falta ler o que elas trouxeram.
+                               where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null)) then 'filhas_terminaram'
+      when public.fn_trabalhadores_teste_pedido(p_org, p_tarefa) = 'por_ler' then 'teste_terminou' end;
+  end if;
+  if v_motivo is not null then
     perform public.fn_trabalhadores_evento(p_org, p_tarefa, public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor),
-      'tarefa_liberada', 'servidor', null, jsonb_build_object('motivo', 'filhas_terminaram'));
+      'tarefa_liberada', 'servidor', null, jsonb_build_object('motivo', v_motivo));
   elsif v_pendencia is null then
+    -- Só esperava o teste de uma proposta que já não espera decisão: quem abre a tarefa precisa saber por que não há conclusão.
+    if v_redigido_em is null and not exists (select 1 from public.trabalhadores_entregas where organization_id = p_org and tarefa_id = p_tarefa)
+       and exists (select 1 from public.trabalhadores_eventos where organization_id = p_org and tarefa_id = p_tarefa
+                      and tipo = 'ensaio_iniciado' and dados ->> 'volta' = 'true') then
+      begin
+        insert into public.trabalhadores_entregas (organization_id, tarefa_id, tipo, titulo, resumo)
+          select p_org, p_tarefa, 'texto', x.titulo, x.resumo from public.organizations o join (values
+            (false, 'O trabalhador não chegou a ler o teste',
+              'A proposta deixou de esperar uma decisão antes disso. Por isso, não há conclusão dele sobre o teste. O resultado fica na tela da proposta.'),
+            (true, 'El trabajador no llegó a leer la prueba',
+              'La propuesta dejó de esperar una decisión antes de eso. Por eso, no hay una conclusión suya sobre la prueba. El resultado queda en la pantalla de la propuesta.')
+          ) as x(es, titulo, resumo) on x.es = coalesce(o.locale ilike 'es%', false) where o.id = p_org;
+      -- O gatilho pode recusar texto em tarefa de quem foi apagado: o aviso se perde, a decisão da pessoa não.
+      exception when raise_exception then
+        raise warning 'fn_trabalhadores_assentar: sqlstate %', sqlstate;
+      end;
+    end if;
     perform public.fn_trabalhadores_encerrar_tarefa(p_org, p_tarefa, 'concluida', null, p_autor);
   elsif v_pendencia <> v_situacao then
     update public.trabalhadores_tarefas set situacao = v_pendencia, motivo = null where organization_id = p_org and id = p_tarefa;
@@ -105112,6 +105215,9 @@ declare
   v_tarefa record;
   v_execucao record;
   v_pendencia text;
+  v_so_o_teste boolean;
+  v_nova uuid;
+  c_teste constant jsonb := '{"motivo": "teste_terminou"}';
 begin
   select t.id, t.situacao into v_tarefa
     from public.trabalhadores_tarefas t join public.trabalhadores_execucoes e
@@ -105123,8 +105229,15 @@ begin
   update public.trabalhadores_execucoes set situacao = p_situacao, motivo_falha = p_motivo, terminada_em = clock_timestamp(),
          reservado_microdolares = 0
    where organization_id = p_org and id = p_execucao and situacao in ('na_fila', 'rodando', 'parando')
-   returning tentativa, continua_de, api_token_id, custo_microdolares into v_execucao;
+   returning tentativa, continua_de, api_token_id, custo_microdolares, conta_id, iniciada_em into v_execucao;
   if not found then return; end if;
+  -- O fornecedor recusou este login: sem a marca da entrada, a ligação espera a pessoa conectar de novo, mesmo que o servidor
+  -- reinicie e volte a se dizer conectado. Quem já conectou de novo enquanto ela rodava fica como está.
+  if p_motivo = 'login_vencido' then
+    update public.trabalhadores_contas set situacao = 'vencida', sessao = null, situacao_em = clock_timestamp()
+     where organization_id = p_org and id = v_execucao.conta_id and modalidade = 'conta' and situacao <> 'desconectada'
+       and conectada_em <= v_execucao.iniciada_em;
+  end if;
   update public.api_tokens set revoked_at = now()
    where id = v_execucao.api_token_id and organization_id = p_org and revoked_at is null;
   update public.trabalhadores_tarefas set gasto_microdolares = gasto_microdolares + coalesce(v_execucao.custo_microdolares, 0)
@@ -105133,6 +105246,13 @@ begin
     jsonb_build_object('situacao', p_situacao, 'motivo', p_motivo, 'tentativa', v_execucao.tentativa));
   if v_tarefa.situacao in ('concluida', 'falhou', 'cancelada', 'pausada') then return; end if;
 
+  v_so_o_teste := public.fn_trabalhadores_so_o_teste(p_org, p_execucao);
+  -- Voltou só para ler um teste, e quem a encerra é o servidor, ou a decisão da pessoa (sem motivo): sai só esta execução. A
+  -- proposta, a medição e as partes em andamento ficam. Sem nada disso para guardar, a tarefa é cancelada como as outras.
+  if p_situacao = 'cancelada' and v_so_o_teste and (p_motivo is null or public.fn_trabalhadores_pendencia(p_org, v_tarefa.id) is not null) then
+    perform public.fn_trabalhadores_assentar(p_org, v_tarefa.id);
+    return;
+  end if;
   if p_situacao = 'cancelada' then
     perform public.fn_trabalhadores_cancelar(p_org, public.fn_trabalhadores_arvore(p_org, v_tarefa.id), v_tarefa.id, p_motivo, null);
     return;
@@ -105142,12 +105262,31 @@ begin
      and not exists (select 1 from public.trabalhadores_execucoes
                       where organization_id = p_org and id = v_execucao.continua_de and situacao = 'falhou'
                         and motivo_falha in ('fornecedor_fora', 'executor_caiu')) then
-    perform public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
+    v_nova := public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
+    if v_so_o_teste then perform public.fn_trabalhadores_evento(p_org, v_tarefa.id, v_nova, 'tarefa_liberada', 'servidor', null, c_teste); end if;
+    return;
+  end if;
+  -- A conta chegou ao limite e o fornecedor disse quando volta: a próxima tentativa espera na fila, e `reivindicar` segura a
+  -- conta até lá. Três esperas desde que uma pessoa mandou tentar; a quarta recusa encerra. Seis dias, porque a fila desiste em sete.
+  if p_situacao = 'falhou' and p_motivo = 'limite_do_plano'
+     and exists (select 1 from public.trabalhadores_contas
+                  where organization_id = p_org and id = v_execucao.conta_id and modalidade = 'conta'
+                    and limite_ate > now() and limite_ate <= now() + interval '6 days')
+     and (select count(*) from public.trabalhadores_execucoes
+           where organization_id = p_org and tarefa_id = v_tarefa.id and motivo_falha = 'limite_do_plano'
+             and terminada_em > coalesce((select max(created_at) from public.trabalhadores_eventos
+                                           where organization_id = p_org and tarefa_id = v_tarefa.id and tipo = 'tarefa_retomada'), '-infinity')) <= 3 then
+    v_nova := public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
+    if v_so_o_teste then perform public.fn_trabalhadores_evento(p_org, v_tarefa.id, v_nova, 'tarefa_liberada', 'servidor', null, c_teste); end if;
     return;
   end if;
   -- Terminando bem ou mal, o que a pessoa pediu enquanto ela rodava abre outra tentativa.
   if public.fn_trabalhadores_pedido_novo(p_org, v_tarefa.id) then
-    perform public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
+    v_so_o_teste := not exists (select 1 from public.trabalhadores_comentarios
+                                 where organization_id = p_org and tarefa_id = v_tarefa.id and tipo in ('resposta', 'pedido_de_ajuste')
+                                   and created_at > v_execucao.iniciada_em);
+    v_nova := public.fn_trabalhadores_enfileirar(p_org, v_tarefa.id, null);
+    if v_so_o_teste then perform public.fn_trabalhadores_evento(p_org, v_tarefa.id, v_nova, 'tarefa_liberada', 'servidor', null, c_teste); end if;
     return;
   end if;
   if p_situacao = 'concluida' then
@@ -105166,17 +105305,38 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_fechar(uuid, uuid, text, text) from public, anon, authenticated, service_role;
 
--- Quem diz que terminou bem é o que ficou gravado, não o executor.
+-- O que a pessoa cancelou, ou o que já falhou, não ganha entrega da chamada que ainda estava no caminho. Cancelada, a tarefa
+-- recusa na hora, com a execução ainda parando; pausada ou sem verba, ela ainda guarda o que ficou pronto.
+create or replace function public.fn_trabalhadores_vem_a_tempo()
+returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
+begin
+  if exists (select 1 from public.trabalhadores_execucoes
+              where organization_id = new.organization_id and id = new.execucao_id and situacao in ('concluida', 'falhou', 'cancelada'))
+     or exists (select 1 from public.trabalhadores_tarefas
+                 where organization_id = new.organization_id and id = new.tarefa_id and situacao = 'cancelada') then
+    raise exception 'trabalhadores_execucao_encerrada';
+  end if;
+  return new;
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_vem_a_tempo() from public, anon, authenticated, service_role;
+
+-- Quem diz que terminou bem é o que ficou gravado, não o executor. O relatório sozinho não conta: a entrega vem por último, e
+-- sem ela a gravação da análise parou no meio.
 create or replace function public.fn_trabalhadores_entregou(p_org uuid, p_execucao uuid)
 returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
 begin
   return exists (select 1 from public.trabalhadores_entregas where organization_id = p_org and execucao_id = p_execucao)
-      or exists (select 1 from public.trabalhadores_relatorios where organization_id = p_org and execucao_id = p_execucao)
       or exists (select 1 from public.trabalhadores_propostas where organization_id = p_org and execucao_id = p_execucao)
       or exists (select 1 from public.trabalhadores_comentarios
                   where organization_id = p_org and execucao_id = p_execucao and tipo = 'pergunta')
       or exists (select 1 from public.trabalhadores_tarefas
-                  where organization_id = p_org and origem = 'trabalhador' and origem_id = p_execucao and tarefa_mae_id is not null);
+                  where organization_id = p_org and origem = 'trabalhador' and origem_id = p_execucao and tarefa_mae_id is not null)
+      -- Pediu um teste e parou: ela volta com o resultado. Com a análise pela metade, não.
+      or exists (select 1 from public.trabalhadores_execucoes e
+                   join public.trabalhadores_eventos v on v.organization_id = e.organization_id and v.tarefa_id = e.tarefa_id and v.execucao_id = e.id
+                  where e.organization_id = p_org and e.id = p_execucao and v.tipo = 'ensaio_iniciado' and v.dados ->> 'volta' = 'true'
+                    and not exists (select 1 from public.trabalhadores_relatorios where organization_id = p_org and execucao_id = p_execucao));
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_entregou(uuid, uuid) from public, anon, authenticated, service_role;
@@ -105534,6 +105694,7 @@ declare
   v_trabalhador uuid;
   v_dependencia text;
   v_pendencia text;
+  v_nova uuid;
 begin
   perform pg_advisory_xact_lock(hashtext('trabalhadores_fila'));
   if not public.fn_trabalhadores_autor_vale(p_org, p_autor) then raise exception 'trabalhadores_autor_sem_acesso'; end if;
@@ -105584,7 +105745,14 @@ begin
        where organization_id = p_org and id = p_tarefa;
     elsif v_tarefa.situacao = 'pausada' and not public.fn_trabalhadores_filhas_abertas(p_org, p_tarefa)
           and public.fn_trabalhadores_pedido_novo(p_org, p_tarefa) then
-      perform public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
+      v_nova := public.fn_trabalhadores_enfileirar(p_org, p_tarefa, p_autor);
+      -- Sem recado da pessoa por ler, ela volta só pelo teste que terminou durante a pausa.
+      if not exists (select 1 from public.trabalhadores_comentarios
+                      where organization_id = p_org and tarefa_id = p_tarefa and tipo in ('resposta', 'pedido_de_ajuste')
+                        and created_at > (select max(iniciada_em) from public.trabalhadores_execucoes
+                                           where organization_id = p_org and tarefa_id = p_tarefa)) then
+        perform public.fn_trabalhadores_evento(p_org, p_tarefa, v_nova, 'tarefa_liberada', 'servidor', null, '{"motivo": "teste_terminou"}');
+      end if;
     elsif v_tarefa.situacao = 'pausada' and (v_pendencia is not null or (
             select situacao from public.trabalhadores_execucoes where organization_id = p_org and tarefa_id = p_tarefa and iniciada_em is not null
              order by tentativa desc limit 1) = 'concluida') then
@@ -105784,6 +105952,7 @@ begin
         select k.id, k.titular from public.trabalhadores_contas k
          where k.organization_id = e.organization_id and k.programa = q.programa and k.modalidade = q.modalidade
            and k.situacao = 'conectada' and (k.valida_ate is null or k.valida_ate > now())
+           and (k.limite_ate is null or k.limite_ate <= now())
            -- O login é um por programa: o trabalhador segue o de agora, e quem o ligou é conferido acima.
            and (q.conta_id is null or k.id = q.conta_id or k.modalidade = 'conta')
            and case k.modalidade when 'conta' then public.fn_trabalhadores_autor_vale(k.organization_id, k.titular)
@@ -106003,7 +106172,8 @@ begin
       from public.trabalhadores_execucoes e
      where (e.situacao in ('rodando', 'parando') and now() > e.prazo_em + interval '2 minutes')
         or (e.situacao = 'na_fila' and (public.fn_trabalhadores_papel(e.organization_id, e.id) is null
-             or e.created_at < now() - interval '7 days'))
+             or e.created_at < now() - interval '7 days'
+             or (public.fn_trabalhadores_limite_apagado(e.organization_id, e.tarefa_id) and public.fn_trabalhadores_so_o_teste(e.organization_id, e.id))))
     union all
     select i.organization_id, i.id, i.situacao, null, null, null, 'item' from public.trabalhadores_itens i
      where i.situacao in ('aplicando', 'revertendo') and i.aplicando_desde < now() - interval '5 minutes'
@@ -106023,6 +106193,14 @@ begin
     select t.organization_id, t.id, t.situacao, null, null, null, 'limite' from public.trabalhadores_tarefas t
      where t.situacao not in ('concluida', 'falhou', 'cancelada', 'em_revisao', 'acompanhando')
        and public.fn_trabalhadores_limite_apagado(t.organization_id, t.id)
+       -- A que voltou só para ler um teste sai sozinha, acima ou no próximo sinal: a proposta dela fica.
+       and not exists (select 1 from public.trabalhadores_execucoes e
+                        where e.organization_id = t.organization_id and e.tarefa_id = t.id and e.situacao in ('na_fila', 'rodando', 'parando')
+                          and public.fn_trabalhadores_so_o_teste(e.organization_id, e.id))
+    union all
+    -- Em revisão com um teste por ler: o aviso do teste não chegou, ou ela esperava as partes que delegou.
+    select t.organization_id, t.id, t.situacao, null, null, null, 'teste' from public.trabalhadores_tarefas t
+     where t.situacao = 'em_revisao' and public.fn_trabalhadores_teste_pedido(t.organization_id, t.id) = 'por_ler'
     union all
     -- Bloqueada sem nada que a segure: o aviso de quem a segurava não chegou.
     select t.organization_id, t.id, t.situacao, null, null, null, 'bloqueada' from public.trabalhadores_tarefas t
@@ -106036,7 +106214,9 @@ begin
       if v.o_que = 'execucao' then
         if v.situacao = 'na_fila' then
           perform public.fn_trabalhadores_fechar(v.organization_id, v.id, 'cancelada',
-            case when public.fn_trabalhadores_papel(v.organization_id, v.id) is null then 'autor_sem_acesso' else 'esperou_demais' end);
+            case when public.fn_trabalhadores_papel(v.organization_id, v.id) is null then 'autor_sem_acesso'
+                 when public.fn_trabalhadores_limite_apagado(v.organization_id, (select tarefa_id from public.trabalhadores_execucoes
+                        where organization_id = v.organization_id and id = v.id)) then 'limite_apagado' else 'esperou_demais' end);
         elsif public.fn_trabalhadores_entregou(v.organization_id, v.id) then
           perform public.fn_trabalhadores_fechar(v.organization_id, v.id, 'concluida', null);
         elsif v.situacao = 'parando' then
@@ -106061,6 +106241,8 @@ begin
         perform public.fn_trabalhadores_medicoes_agendadas(v.organization_id, v.id);
       elsif v.o_que = 'limite' then
         perform public.fn_trabalhadores_cancelar(v.organization_id, array[v.id], v.id, 'limite_apagado', null);
+      elsif v.o_que = 'teste' then
+        continue when public.fn_trabalhadores_acordar(v.organization_id, v.id, 'teste_terminou') is null;
       elsif v.o_que = 'bloqueada' then
         perform public.fn_trabalhadores_acordar(v.organization_id, v.id, 'filhas_terminaram');
       else
@@ -106228,9 +106410,19 @@ begin
                        'excluidos', cardinality(v_excluidos)));
   if v_situacao = 'ajuste_pedido' then
     perform public.fn_trabalhadores_comentar(p_org, v_tarefa.id, 'pedido_de_ajuste', p_comentario, p_autor, null, null, null);
-  elsif v_situacao = 'rejeitada' then
+  else
     perform public.fn_trabalhadores_assentar(p_org, v_tarefa.id, p_autor);
   end if;
+  -- Quem testava esta proposta em outra tarefa não tem mais o que esperar.
+  for v in
+    select distinct t.id from public.trabalhadores_tarefas t
+      join public.trabalhadores_eventos e on e.organization_id = t.organization_id and e.tarefa_id = t.id
+      join public.trabalhadores_ensaios n on n.organization_id = e.organization_id and n.id::text = e.dados ->> 'ensaio_id'
+     where t.organization_id = p_org and t.raiz_id = v_tarefa.raiz_id and t.id <> v_tarefa.id
+       and e.tipo = 'ensaio_iniciado' and e.dados ->> 'volta' = 'true' and n.proposta_id = p_proposta order by t.id
+  loop
+    perform public.fn_trabalhadores_assentar(p_org, v.id);
+  end loop;
   return v_situacao;
 end;
 $f$;
@@ -106340,9 +106532,13 @@ grant execute on function public.fn_trabalhadores_proxima_em(text, smallint, tim
 create or replace function public.fn_trabalhadores_rotina_proxima()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 begin
-  if new.situacao = 'ativa' then new.motivo_pausa := null; end if;
+  -- Ligada e à espera da conta, ela segue esperando: mudar o horário ou o fuso não conecta a conta. Quem tira é `agendar`.
+  if new.situacao = 'ativa' and new.motivo_pausa is distinct from 'login_vencido' then new.motivo_pausa := null; end if;
   if tg_op = 'UPDATE' then
-    if old.situacao = 'pausada' and new.situacao = 'ativa' then new.falhas_seguidas := 0; end if;
+    if old.situacao = 'pausada' and new.situacao = 'ativa' then
+      new.falhas_seguidas := 0;
+      new.motivo_pausa := null;
+    end if;
   end if;
   new.proxima_em := case when new.situacao = 'ativa' and new.gatilho = 'horario'
     then public.fn_trabalhadores_proxima_em(new.periodicidade, new.dia_semana, new.hora, new.fuso, now()) end;
@@ -106363,20 +106559,20 @@ end;
 $f$;
 revoke execute on function public.fn_trabalhadores_rotina_revisao() from public, anon, authenticated, service_role;
 
--- Aviso na Central quando o servidor pausa a rotina ou quando ela falha duas vezes seguidas. Só na mudança de estado: a
--- rodada seguinte não repete, nem depois de alguém resolver o aviso. Fecha quando a rotina volta, é pausada por uma pessoa ou
+-- Aviso na Central quando o servidor pausa a rotina, quando ela, ainda ligada, espera a conta, ou quando falha duas vezes
+-- seguidas. Só na mudança de estado: a rodada seguinte não repete, nem depois de alguém resolver o aviso. Fecha quando a rotina volta, é pausada por uma pessoa ou
 -- excluída. O texto não leva o título nem o pedido, que podem citar um cliente. O aviso que falha não segura a mudança.
 create or replace function public.fn_trabalhadores_rotina_avisa()
 returns trigger language plpgsql security definer set search_path = public, pg_temp as $f$
 declare
-  v_antes text := case when old.situacao = 'pausada' then case when old.motivo_pausa is not null then 'pausada' end
-    when old.falhas_seguidas >= 2 then 'falhando' end;
+  v_antes text := case when old.situacao = 'pausada' then case when old.motivo_pausa <> 'login_vencido' then 'pausada' end
+    when old.motivo_pausa is not null then 'sem_login' when old.falhas_seguidas >= 2 then 'falhando' end;
   v_agora text;
   v_es boolean;
 begin
   if tg_op = 'UPDATE' then
-    v_agora := case when new.situacao = 'pausada' then case when new.motivo_pausa is not null then 'pausada' end
-      when new.falhas_seguidas >= 2 then 'falhando' end;
+    v_agora := case when new.situacao = 'pausada' then case when new.motivo_pausa <> 'login_vencido' then 'pausada' end
+      when new.motivo_pausa is not null then 'sem_login' when new.falhas_seguidas >= 2 then 'falhando' end;
   end if;
   if v_agora is not distinct from v_antes then return null; end if;
   update public.agent_inbox_items set status = 'resolved', resolved_at = now()
@@ -106390,6 +106586,10 @@ begin
           'Ela não roda mais até alguém ligar de novo. Abra a rotina para ver o motivo e o que fazer.'),
         ('pausada', true, 'Una rutina de los trabajadores se pausó sola',
           'No vuelve a ejecutarse hasta que alguien la active. Abre la rutina para ver el motivo y qué hacer.'),
+        ('sem_login', false, 'Reconecte a conta: uma rotina dos trabalhadores está esperando',
+          'A conexão da conta venceu, e a rotina não cria tarefas enquanto isso. Entre de novo no servidor e reconecte a conta em Configurações › Configurar trabalhadores. A rotina volta sozinha.'),
+        ('sem_login', true, 'Vuelve a conectar la cuenta: una rutina de los trabajadores está esperando',
+          'La conexión de la cuenta venció, y la rutina no crea tareas mientras tanto. Inicia sesión de nuevo en el servidor y vuelve a conectar la cuenta en Configuración › Configurar trabajadores. La rutina vuelve sola.'),
         ('falhando', false, 'Uma rotina dos trabalhadores falhou duas vezes seguidas',
           'Ela continua ligada. Abra o Histórico da rotina para ver as tarefas que falharam. Este aviso fecha sozinho quando ela der certo.'),
         ('falhando', true, 'Una rutina de los trabajadores falló dos veces seguidas',
@@ -106403,6 +106603,24 @@ exception when others then
 end;
 $f$;
 revoke execute on function public.fn_trabalhadores_rotina_avisa() from public, anon, authenticated, service_role;
+
+-- A conta que este trabalhador usaria para `p_titular` precisa ser conectada de novo. Com o programa fora do ar o servidor não
+-- sabe da conta: só vale o que o fornecedor já recusou (`fechar` tira a marca da entrada) ou a validade vencida.
+-- `p_esperando`: a rotina já espera por ela, e o programa cair ou voltar não muda isso; só a conta conectada de novo.
+create or replace function public.fn_trabalhadores_login_vencido(p_org uuid, p_trabalhador uuid, p_titular uuid, p_esperando boolean)
+returns boolean language plpgsql stable security definer set search_path = public, pg_temp as $f$
+begin
+  return exists (
+    select 1 from public.trabalhadores_equipe q
+      join public.trabalhadores_contas k on k.organization_id = q.organization_id and k.programa = q.programa
+       and k.modalidade = 'conta' and k.titular = p_titular and k.situacao <> 'desconectada'
+     where q.organization_id = p_org and q.id = p_trabalhador and q.modalidade = 'conta'
+       and (k.valida_ate <= now() or (k.situacao = 'vencida' and (p_esperando or k.sessao is null or exists (
+             select 1 from public.trabalhadores_executores x
+              where x.programa = k.programa and x.modalidade = 'conta' and x.saudavel)))));
+end;
+$f$;
+revoke execute on function public.fn_trabalhadores_login_vencido(uuid, uuid, uuid, boolean) from public, anon, authenticated, service_role;
 
 -- Um disparo por chave. O que pulou por motivo passageiro pode tentar de novo com a mesma chave.
 create or replace function public.fn_trabalhadores_rodar_rotina(
@@ -106451,6 +106669,8 @@ begin
        or (r.parametros ->> 'pipeline_id' is not null and not exists (
              select 1 from public.crm_pipelines where id = (r.parametros ->> 'pipeline_id')::uuid)) then
       v_motivo := 'limite_apagado';
+    elsif public.fn_trabalhadores_login_vencido(p_org, r.trabalhador_id, r.criada_por, r.motivo_pausa is not null) then
+      v_motivo := 'login_vencido';
     elsif v_validos = 0 and jsonb_typeof(p_vinculos) = 'array' and p_vinculos <> '[]'::jsonb then
       v_motivo := 'alvo_fora';
     elsif v_anterior.id is null then
@@ -106484,6 +106704,9 @@ begin
 
   if v_motivo in ('autor_sem_acesso', 'pedido_vazio', 'referencia_de_outra_empresa', 'limite_apagado') then
     update public.trabalhadores_rotinas set situacao = 'pausada', motivo_pausa = v_motivo where organization_id = p_org and id = p_rotina;
+  elsif v_motivo = 'login_vencido' then
+    -- Continua ligada: só espera a conta, e `agendar` tira o motivo quando ela volta.
+    update public.trabalhadores_rotinas set motivo_pausa = v_motivo where organization_id = p_org and id = p_rotina and motivo_pausa is null;
   end if;
   if v_tarefa is not null then
     update public.trabalhadores_rotinas set ultima_tarefa_id = v_tarefa where organization_id = p_org and id = p_rotina;
@@ -106543,6 +106766,10 @@ begin
   update public.trabalhadores_rotinas x set fuso = f.valido
     from public.organizations o join fusos f on f.timezone is not distinct from o.timezone
    where o.id = x.organization_id and x.situacao = 'ativa' and x.gatilho = 'horario' and x.fuso is distinct from f.valido;
+  -- A conta foi reconectada, ou a rotina já não depende dela.
+  update public.trabalhadores_rotinas x set motivo_pausa = null
+   where x.motivo_pausa = 'login_vencido'
+     and (x.situacao <> 'ativa' or not public.fn_trabalhadores_login_vencido(x.organization_id, x.trabalhador_id, x.criada_por, true));
 
   for r in
     select x.organization_id, x.id, x.periodicidade, x.dia_semana, x.hora, x.fuso, x.proxima_em, x.parametros
@@ -106572,7 +106799,7 @@ begin
       v_chave := case when v_feito ->> 'situacao' = 'criou' then 'criadas'
         when v_feito ->> 'motivo' = 'horario_perdido' then 'perdidas'
         when v_feito ->> 'motivo' in ('anterior_em_andamento', 'disparo_repetido') then 'agrupadas'
-        when v_feito ->> 'motivo' in ('autor_sem_acesso', 'pedido_vazio', 'referencia_de_outra_empresa', 'limite_apagado') then 'pausadas'
+        when v_feito ->> 'motivo' in ('autor_sem_acesso', 'pedido_vazio', 'referencia_de_outra_empresa', 'limite_apagado', 'login_vencido') then 'pausadas'
         else 'falhas' end;
     exception when others then
       raise warning 'trabalhadores_agendar: sqlstate %', sqlstate;
@@ -109072,6 +109299,107 @@ end;
 $atualizar$;
 
 notify pgrst, 'reload schema';
+
+-- ---- aviso de agendamento por modelo aprovado (migration 9812) ----
+-- Espelho idempotente de supabase/migrations/20270101091500_9812_aviso_de_agendamento_por_modelo.sql
+-- (o porquê inteiro está no cabeçalho de lá). Cria função: fica ANTES da VARREDURA anon (0116).
+-- 1. A coluna. Nula = texto livre, ou o modelo do aviso de caso quando a
+--    configuração usa aquele número.
+alter table public.config_aviso_de_agendamento
+  add column if not exists modelo_id uuid;
+
+-- Auto-cura antes da FK: uma linha que aponte para modelo de outra organização
+-- (só possível por escrita à mão) perde a escolha em vez de quebrar o update.
+update public.config_aviso_de_agendamento c
+   set modelo_id = null
+ where c.modelo_id is not null
+   and not exists (
+         select 1 from public.meta_templates t
+          where t.id = c.modelo_id
+            and t.organization_id = c.organization_id);
+
+-- A FK COMPOSTA da 9094: o modelo é DESTA organização, e apagar o modelo
+-- devolve a escolha a nulo sem apagar a configuração.
+do $$ begin
+  alter table public.config_aviso_de_agendamento
+    drop constraint if exists config_aviso_de_agendamento_modelo_org_fkey;
+  alter table public.config_aviso_de_agendamento add constraint config_aviso_de_agendamento_modelo_org_fkey
+    foreign key (organization_id, modelo_id)
+    references public.meta_templates(organization_id, id)
+    on delete set null (modelo_id) deferrable initially deferred;
+end $$;
+
+comment on column public.config_aviso_de_agendamento.modelo_id is
+  'Modelo aprovado (meta_templates) que leva o aviso de agendamento e o resumo das 7h quando a conexão só manda modelo fora da janela de 24 h. Uma variável só, no corpo: o aviso entra nela numa linha só. Nulo = texto livre; com usa_numero_do_aviso_de_caso, nulo = o modelo do aviso de caso. Gravado por fn_definir_modelo_do_aviso_de_agendamento (admin). Migration 9812.';
+
+-- 2. A porta de escrita. Mesmas guardas das irmãs: admin da organização,
+--    escrita de suporte permitida e MFA provado na sessão. O modelo tem que
+--    ser desta organização e da conexão que ENVIA (a própria ou a do aviso de
+--    caso) — a mesma conferência da 9094.
+create or replace function public.fn_definir_modelo_do_aviso_de_agendamento(
+  p_org uuid,
+  p_modelo uuid
+) returns uuid
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_antes uuid;
+  v_usa boolean;
+  v_channel uuid;
+begin
+  if auth.uid() is null or p_org is null
+     or not public.fn_role_at_least(p_org, 'admin')
+     or not public.fn_support_write_allowed(p_org) then
+    raise exception 'aviso_de_agendamento_forbidden' using errcode = '42501';
+  end if;
+  if not public.fn_session_mfa_proven() then
+    raise exception 'aviso_de_agendamento_mfa_required' using errcode = '42501';
+  end if;
+
+  select modelo_id, usa_numero_do_aviso_de_caso, channel_session_id
+    into v_antes, v_usa, v_channel
+    from public.config_aviso_de_agendamento
+   where organization_id = p_org
+   for update;
+  if not found then
+    raise exception 'aviso_de_agendamento_sem_config' using errcode = '22023';
+  end if;
+
+  if p_modelo is not null then
+    if v_usa then
+      select c.channel_session_id into v_channel
+        from public.config_aviso_de_caso c
+       where c.organization_id = p_org;
+    end if;
+    if v_channel is null or not exists (
+         select 1 from public.meta_templates t
+          where t.id = p_modelo
+            and t.organization_id = p_org
+            and (t.channel_session_id = v_channel
+                 or (t.channel_session_id is null and exists (
+                       select 1 from public.channel_sessions s
+                        where s.organization_id = p_org
+                          and s.id = v_channel
+                          and s.provider = 'meta_cloud'
+                          and s.meta_waba_id = t.waba_id)))) then
+      raise exception 'aviso_de_agendamento_modelo_invalido' using errcode = '22023';
+    end if;
+  end if;
+
+  update public.config_aviso_de_agendamento
+     set modelo_id      = p_modelo,
+         atualizado_por = auth.uid(),
+         updated_at     = now()
+   where organization_id = p_org;
+
+  return v_antes;
+end;
+$$;
+-- AS DUAS ORIGENS DE EXECUTE (item 9 da doutrina de migrations).
+revoke all     on function public.fn_definir_modelo_do_aviso_de_agendamento(uuid,uuid) from public, anon;
+grant  execute on function public.fn_definir_modelo_do_aviso_de_agendamento(uuid,uuid) to authenticated;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

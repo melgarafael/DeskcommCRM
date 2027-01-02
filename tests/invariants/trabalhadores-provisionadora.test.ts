@@ -39,7 +39,7 @@ const TABELAS = [
 
 moldeDeProvisionadora({ modulo: "trabalhadores", tabelas: TABELAS, protecaoPropria: TABELAS });
 
-const arquivo = readdirSync("supabase/migrations").find((f) => f.endsWith("_trabalhadores_v2.sql"));
+const arquivo = readdirSync("supabase/migrations").find((f) => f.endsWith("_trabalhadores_espera_e_analise_completa.sql"));
 const migration = () => readFileSync(`supabase/migrations/${arquivo}`, "utf8");
 
 // As funções já são comparadas por `apendice-do-baseline-nao-diverge-da-cadeia`; o fecho, só aqui.
