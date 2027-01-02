@@ -85,6 +85,8 @@ export interface VoiceCallRow {
   owner_user_id?: string | null;
   /** Quem discou pelo CRM. `null` em toda ligação recebida. */
   created_by?: string | null;
+  /** `no_ramal`: quem toca e fala é o telefone do ramal (`useTelefoneDoRamal`), não este painel. */
+  metadata?: { no_ramal?: boolean } | null;
 }
 
 /**
@@ -222,7 +224,7 @@ export const RECONCILIAR_CHAMADA_MS = 10_000;
 
 /** Chamada que a UI mostra AGORA: a mais recente ainda não `ended`. */
 function ehRelevante(row: VoiceCallRow): boolean {
-  return row.status !== "ended";
+  return row.status !== "ended" && row.metadata?.no_ramal !== true;
 }
 
 /**

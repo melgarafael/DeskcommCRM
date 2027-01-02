@@ -209,6 +209,9 @@ retry_interval=60`
             />
             <Label htmlFor="is_active">{t("Ativo")}</Label>
           </div>
+          <p className="text-xs text-muted-foreground">
+            {t("Vale só para as ligações feitas pela IA: desligado, elas saem pelo tronco da instalação, se houver. As ligações recebidas e os ramais da equipe continuam funcionando.")}
+          </p>
           {canWrite && (
             <Button onClick={() => mutation.mutate()} disabled={mutation.isPending} className="w-fit">
               {mutation.isPending ? t("Salvando...") : t("Salvar")}

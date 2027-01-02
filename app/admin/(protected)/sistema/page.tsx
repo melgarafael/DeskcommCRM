@@ -178,6 +178,9 @@ export default async function Page({
   ]);
 
   // Spec da cobrança §7(h): o aviso de quantas o desligar libera só existe com ela ligada.
+  const numerosNoTimeHumano = ligados.includes("ramais")
+    ? 0
+    : await contarNumerosNoTimeHumano(admin);
   const suspensasPorCobranca = ligados.includes("cobranca")
     ? await contarSuspensasPorCobranca(admin)
     : 0;
@@ -255,6 +258,7 @@ export default async function Page({
         ligados={ligados}
         escondidos={escondidos}
         suspensasPorCobranca={suspensasPorCobranca}
+        numerosNoTimeHumano={numerosNoTimeHumano}
         resumos={resumos}
       />
       {modulosDeOutraTela.length > 0 && (
@@ -382,6 +386,16 @@ export default async function Page({
 const DA_ABA_EMPRESAS: readonly string[] = ["cadastro"];
 
 const SUSPENSA_POR_COBRANCA: TipoDeSuspensao = "cobranca";
+
+/** Quantos números a IA deixa de atender ao ligar "Ramal por pessoa". `null` = a leitura falhou. */
+async function contarNumerosNoTimeHumano(db: SupabaseClient): Promise<number | null> {
+  const { count, error } = await db
+    .from("phone_numbers")
+    .select("id", { count: "exact", head: true })
+    .eq("is_active", true)
+    .eq("routing_mode", "human");
+  return error ? null : (count ?? 0);
+}
 
 /** Quantas empresas estão suspensas por falta de pagamento. `null` = a leitura falhou: a tela não afirma número que não leu. */
 async function contarSuspensasPorCobranca(db: SupabaseClient): Promise<number | null> {

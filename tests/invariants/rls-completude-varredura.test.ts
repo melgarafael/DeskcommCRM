@@ -79,6 +79,7 @@ interface Excecao {
  * linhas da OUTRA organização, não uma leitura como superusuário.
  */
 const PROVA_PROPRIA: readonly Excecao[] = [
+  { tabela: "voip_ramais", razao: "tests/invariants/voip-ramais-isolamento.test.ts (migration 9843) — duas organizações com o mesmo número de ramal, por JWT authenticated: o atendente lê só o próprio, o gestor lê os da empresa e zero da outra, o admin vizinho lê zero; a senha cifrada e a escrita direta são recusadas (permission denied). Fora de TABLES porque o agent não lê a linha do colega." },
   // 9834: a leitura pede papel (campanha) ou alcance da conversa (registro de envio).
   ...["campaign_recipients", "before_send_traces"].map((tabela) => ({
     tabela,

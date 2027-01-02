@@ -118,6 +118,8 @@ export const MODULOS_OPCIONAIS = [
   "loja_integrada",
   "canal_sms",
   "yampi",
+  // Ramal por pessoa: atender e ligar pelo navegador com o ramal do PABX da empresa.
+  "ramais",
   "amigo",
   "feegow",
   // Migration 9636: hotéis, resorts e pousadas. Módulo de TABELA — as três
@@ -170,6 +172,7 @@ export const MODULOS_OPCIONAIS_POR_FLAG = [
   "loja_integrada",
   "canal_sms",
   "yampi",
+  "ramais",
 ] as const satisfies readonly ModuloOpcional[];
 
 /**
@@ -221,6 +224,7 @@ export const MODULOS_POR_EMPRESA = [
   // #4093/#4241 — portão da Entrega 1 de pagamentos na conversa (§8.1): o
   // módulo passa a aceitar exceção por empresa, sempre com a instalação de teto.
   "link_de_pagamento",
+  "ramais",
 ] as const satisfies readonly (typeof MODULOS_OPCIONAIS_POR_FLAG)[number][];
 export type ModuloPorEmpresa = (typeof MODULOS_POR_EMPRESA)[number];
 
@@ -350,6 +354,10 @@ export const CHAVE_DO_MODULO: Record<(typeof MODULOS_OPCIONAIS_POR_FLAG)[number]
   // Conexões some e conectar responde 404; um número já conectado segue
   // atendendo até a empresa desconectá-lo.
   canal_sms: "MODULO_CANAL_SMS",
+  // Ramal por pessoa. Serve a quem tem PABX, não à maioria, e só funciona com o Asterisk
+  // da telefonia no ar. Desligado, "Meu ramal" e a lista da equipe somem, as rotas
+  // respondem 404 e o voice-agent tira os ramais do Asterisk na rodada seguinte.
+  ramais: "MODULO_RAMAIS",
   yampi: "MODULO_YAMPI",
 };
 

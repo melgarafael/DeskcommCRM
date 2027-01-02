@@ -167,11 +167,57 @@ export async function continueDialplan(channelId: string, context: string, exten
   });
 }
 
+// ---------- Objetos dinâmicos (ramais) ----------
+//
+// Vivem só na memória do Asterisk (`memory` em asterisk/sorcery.conf): a senha do ramal não
+// é escrita em disco, e um Asterisk que reinicia volta vazio até o voice-agent reenviar.
+
+const CONFIG_DO_PJSIP = "/ari/asterisk/config/dynamic/res_pjsip";
+
+export async function gravarObjeto(tipo: string, id: string, campos: Record<string, string>): Promise<void> {
+  await ariFetch(`${CONFIG_DO_PJSIP}/${tipo}/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    body: JSON.stringify({
+      fields: Object.entries(campos).map(([attribute, value]) => ({ attribute, value })),
+    }),
+  });
+}
+
+/** Os campos de um objeto que está no Asterisk; `null` se ele não existe. */
+export async function lerObjeto(tipo: string, id: string): Promise<Map<string, string> | null> {
+  try {
+    const campos = (await ariFetch(`${CONFIG_DO_PJSIP}/${tipo}/${encodeURIComponent(id)}`)) as Array<{
+      attribute: string;
+      value: string;
+    }>;
+    return new Map(campos.map((c) => [c.attribute, c.value]));
+  } catch (err) {
+    if (err instanceof Error && err.message.includes("-> 404")) return null;
+    throw err;
+  }
+}
+
+/** Apagar o que já não existe é sucesso. */
+export async function apagarObjeto(tipo: string, id: string): Promise<void> {
+  try {
+    await ariFetch(`${CONFIG_DO_PJSIP}/${tipo}/${encodeURIComponent(id)}`, { method: "DELETE" });
+  } catch (err) {
+    if (!(err instanceof Error) || !err.message.includes("-> 404")) throw err;
+  }
+}
+
+/** Os endpoints PJSIP que o Asterisk conhece; `noAr` = tem alguém registrado nele. */
+export async function listarEndpoints(): Promise<Array<{ nome: string; noAr: boolean }>> {
+  const lista = (await ariFetch("/ari/endpoints/PJSIP")) as Array<{ resource: string; state?: string }>;
+  return lista.map((e) => ({ nome: e.resource, noAr: e.state === "online" }));
+}
+
 // ---------- Eventos (WebSocket) ----------
 
 /** Só os campos que o worker de voz lê — o envelope ARI real tem muito mais. */
 export interface AriChannel {
   id: string;
+  name?: string;
   dialplan?: { exten?: string };
   caller?: { number?: string; name?: string };
 }
@@ -179,6 +225,14 @@ export interface AriChannel {
 export interface AriEvent {
   type: string;
   channel?: AriChannel;
+  /** Só em StasisStart: os argumentos do `Stasis(app,…)` no dialplan. */
+  args?: string[];
+  /** Só em Dial: quem discou, quem foi chamado e o desfecho ("" enquanto toca). */
+  caller?: AriChannel;
+  peer?: AriChannel;
+  dialstatus?: string;
+  /** Só em ContactStatusChange: de quem é o telefone que entrou ou saiu. */
+  endpoint?: { resource?: string };
   /** Só em ChannelDestroyed -- motivo do fim da chamada (texto ITU Q.850). */
   cause_txt?: string;
 }
@@ -189,6 +243,8 @@ export type AriEventHandler = (event: AriEvent) => void | Promise<void>;
 export function connectAriEvents(
   onEvent: AriEventHandler,
   retryTiming = { initialDelayMs: 1_000, maxDelayMs: 30_000 },
+  /** A cada conexão, inclusive a primeira: reconectar pode ser um Asterisk que reiniciou. */
+  aoConectar?: () => void,
 ): { close(): void } {
   const wsUrl = `${process.env.ARI_WS_URL}?app=${ARI_APP}&api_key=${ARI_USERNAME}:${ARI_PASSWORD}&subscribeAll=true`;
   let socket: WebSocket | undefined;
@@ -205,6 +261,7 @@ export function connectAriEvents(
     ws.on("open", () => {
       nextDelayMs = retryTiming.initialDelayMs;
       console.info("[ari] websocket conectado");
+      aoConectar?.();
     });
 
     ws.on("message", (raw) => {

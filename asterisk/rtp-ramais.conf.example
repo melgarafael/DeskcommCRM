@@ -1,0 +1,8 @@
+; Ramal por pessoa. Copiar para asterisk/local.d/rtp-ramais.conf (git-ignorado).
+; O navegador precisa saber o IP público deste servidor para o áudio chegar.
+; Com o contêiner em IP fixo:
+;   [ice_host_candidates]
+;   IP_DO_CONTEINER => SEU_IP_PUBLICO
+; Sem IP fixo, um servidor STUN descobre o endereço:
+[general](+)
+stunaddr = SEU_SERVIDOR_STUN:3478

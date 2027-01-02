@@ -619,6 +619,9 @@ services:
   # é o da `20-alpine` = `20.20.1_alpine-3.24-e9d725f` (16/09), multi-arch
   # (amd64 + arm64). `pull_policy: missing` porque o digest é imutável.
   asterisk:
+    # Nome fixo: sem ele o Asterisk se apresenta com o id do contêiner, e quando o id começa
+    # com número o telefone do navegador (ramal por pessoa) recusa a ligação calado.
+    hostname: asterisk
     # Endurecimento (defesa em profundidade): nada aqui precisa ganhar privilégio
     # depois de iniciado — e é por aí que um processo comprometido sobe de dono.
     # `no-new-privileges` bloqueia setuid/setgid e file-capability no exec.
@@ -648,6 +651,11 @@ services:
       - ./asterisk/ari.conf:/etc/asterisk/ari.conf:ro
       - ./asterisk/http.conf:/etc/asterisk/http.conf:ro
       - ./asterisk/rtp.conf:/etc/asterisk/rtp.conf:ro
+      # Ramal por pessoa: onde o PJSIP guarda os ramais e quem lê a situação deles.
+      - ./asterisk/sorcery.conf:/etc/asterisk/sorcery.conf:ro
+      - ./asterisk/manager.conf:/etc/asterisk/manager.conf:ro
+      # O que é só desta instalação (credencial, IP público). Vazia por padrão.
+      - ./asterisk/local.d:/etc/asterisk/local.d:ro
       - asterisk-data:/var/lib/asterisk
       - asterisk-logs:/var/log/asterisk
     healthcheck:

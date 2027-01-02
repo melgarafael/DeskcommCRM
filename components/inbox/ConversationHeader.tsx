@@ -51,6 +51,7 @@ import { SnoozeButton } from "@/components/inbox/SnoozeButton";
 import { DialogoDeConvite, ParticipantesDaConversa } from "@/components/inbox/ParticipantesDaConversa";
 import { DialogoMoverParaFila, ItemMoverParaFila, podeMoverParaFila } from "@/components/inbox/MoverParaFila";
 import { DialButton } from "@/components/voice/DialButton";
+import { LigarPeloRamal } from "@/components/voice/ramal/LigarPeloRamal";
 import { VideoCallButton } from "@/components/inbox/VideoCallButton";
 import { ItemReservarServico, ReservarServicoNaConversa } from "@/components/agenda/ReservarServicoNaConversa";
 import { motivoDoContato } from "@/lib/inbox/motivo-do-envio-bloqueado";
@@ -885,7 +886,10 @@ export function ConversationHeader({
             {/* A chamada usa o telefone da ficha, mesmo quando o contato chegou
                 por outro canal. Grupos não representam uma pessoa para ligar. */}
             {!conversation.is_group && c?.id && (
-              <DialButton contactId={c.id} hasPhone={!!c.phone_number} comoItemDeMenu />
+              <>
+                <DialButton contactId={c.id} hasPhone={!!c.phone_number} comoItemDeMenu />
+                <LigarPeloRamal contatoId={c.id} numero={c.phone_number} comoItemDeMenu />
+              </>
             )}
             {c?.id && podeCriarTarefa && (
               <DropdownMenuItem

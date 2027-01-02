@@ -1,0 +1,7 @@
+; Ramal por pessoa. Copiar para asterisk/local.d/manager-ramais.conf (git-ignorado) com o
+; MESMO usuário e a mesma senha do ari.conf. Só lê: não disca, não executa comando.
+[voice-agent-user]
+secret = TROCAR_SENHA_FORTE
+displayconnects = no
+read = system,reporting
+write = system,reporting

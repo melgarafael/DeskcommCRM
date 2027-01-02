@@ -9,6 +9,7 @@ import type { FaixaDaGuia } from "@/lib/onboarding/guia-de-inicio";
 
 import { AvisoDaGuiaNoTopo } from "./FaixaDaGuiaDeInicio";
 import { BotaoDoPainelDoModulo, PainelDoModuloProvider } from "@/components/modulo/PainelDoModulo";
+import { BotaoDoTelefone } from "@/components/voice/ramal/BotaoDoTelefone";
 import { RecadosNoCabecalho } from "@/components/recados/RecadosNoCabecalho";
 
 export function TopBar({
@@ -44,6 +45,7 @@ export function TopBar({
         <div className="flex shrink-0 items-center gap-2">
           {guiaDeInicio !== null && <AvisoDaGuiaNoTopo guia={guiaDeInicio} />}
           <BotaoDoPainelDoModulo />
+          <BotaoDoTelefone />
           <AlertsBell />
           {recados && <RecadosNoCabecalho />}
           <AvisoDePropostaEmDestaque />

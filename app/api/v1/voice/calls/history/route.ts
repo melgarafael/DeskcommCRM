@@ -63,7 +63,7 @@ async function responderHistory(
   let consulta = db
     .from("voice_calls")
     .select(
-      "id, contact_id, direction, peer_phone, status, end_reason, started_at, answered_at, ended_at, duration_ms, owner_user_id, created_by",
+      "id, contact_id, direction, peer_phone, status, end_reason, started_at, answered_at, ended_at, duration_ms, owner_user_id, created_by, metadata",
     )
     .eq("organization_id", organizationId);
   // Chamada de pessoal some do histórico e só volta ao desmarcar (spec 21,

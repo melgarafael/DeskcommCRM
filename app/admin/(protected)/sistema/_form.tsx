@@ -502,6 +502,16 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     descricao:
       "Ligado, libera a tela de integração da Yampi, o receptor de webhooks e os gatilhos de pedidos, PIX pendente, pagamento recusado, rastreio e carrinho abandonado nas automações. Desligado, quem não usa Yampi não vê a tela nem os gatilhos, e o receptor recusa webhooks com 404.",
   },
+  {
+    modulo: "ramais",
+    id: "modulo-ramais",
+    rotulo: "Ramal por pessoa",
+    descricao:
+      "Ligado, cada pessoa cadastra o ramal que tem no PABX da empresa e passa a atender e ligar pelo CRM, no navegador. Precisa da telefonia (Asterisk) instalada e no ar. Desligado, a opção some das telas e os ramais são retirados do Asterisk; o que foi cadastrado continua guardado.",
+    foraDoMenu:
+      "Não tem página própria: cada pessoa usa Meu ramal no Perfil, e o administrador cuida da equipe em",
+    painelEm: "/app/settings/voip-trunk",
+  },
 ];
 
 /**
@@ -592,6 +602,7 @@ export function FormularioDeModulos({
   ligados,
   escondidos,
   suspensasPorCobranca,
+  numerosNoTimeHumano = 0,
   resumos = {},
 }: {
   ligados: readonly ModuloOpcional[];
@@ -599,6 +610,8 @@ export function FormularioDeModulos({
   escondidos: readonly ModuloOpcional[];
   /** Spec da cobrança §7(h): quantas o desligar libera. `null` = a contagem falhou. */
   suspensasPorCobranca: number | null;
+  /** Números que a IA atende hoje e passam a tocar só na equipe ao ligar "Ramal por pessoa". */
+  numerosNoTimeHumano?: number | null;
   /**
    * A linha curta de cada módulo, já traduzida: é o `oQueFaz` do catálogo de
    * recursos, o mesmo que a empresa lê. Vem da página para o catálogo inteiro
@@ -744,6 +757,16 @@ export function FormularioDeModulos({
                       "Não deu para contar as empresas suspensas por falta de pagamento. Desligar libera todas.",
                     )
                   : `${t("Empresas suspensas por falta de pagamento que serão liberadas ao desligar:")} ${suspensasPorCobranca}`}
+              </p>
+            )}
+            {m.modulo === "ramais" && !estado.has("ramais") && numerosNoTimeHumano !== 0 && (
+              <p className="text-sm text-warning-fg">
+                {t(
+                  'Ao ligar, a IA deixa de atender os números em "Time humano": eles passam a tocar só na equipe. Para manter a IA, mude o modo em Conexões › Telefonia.',
+                )}
+                {numerosNoTimeHumano === null
+                  ? null
+                  : ` ${t("Números nesse modo:")} ${numerosNoTimeHumano}`}
               </p>
             )}
           </LinhaDeAjuste>

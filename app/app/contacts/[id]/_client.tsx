@@ -65,6 +65,7 @@ import { TelefonesDaFicha } from "@/components/contacts/TelefonesDaFicha";
 import { DocumentoDaFicha } from "@/components/contacts/DocumentoDaFicha";
 import { PAIS_PADRAO, perfilDoPais } from "@/lib/legal/perfil-do-pais";
 import { DialButton } from "@/components/voice/DialButton";
+import { LigarPeloRamal } from "@/components/voice/ramal/LigarPeloRamal";
 import { ListaDeLinks } from "@/components/contacts/ListaDeLinks";
 import { AcessosMcpDoContato } from "@/components/contacts/AcessosMcpDoContato";
 import { EmpresaDaProspeccao } from "@/components/crm-b2b/EmpresaDaProspeccao";
@@ -435,6 +436,7 @@ export function ContactDetailClient({
                 porque só um administrador desfaz (aba LGPD). Não bloqueia o contato. */}
             {!recusouOfertas && podeMarcarSemInteresse && <BotaoMarcarSemInteresse contactId={contactId} />}
             <DialButton contactId={contactId} hasPhone={!!contact.phone_number} />
+            <LigarPeloRamal contatoId={contactId} numero={contact.phone_number} />
             {podeJuntar && (
               <Button
                 variant="outline"
