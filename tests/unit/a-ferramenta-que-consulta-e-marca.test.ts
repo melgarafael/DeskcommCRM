@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type * as Handler from "@/app/api/v1/agenda/agendamentos/_handler";
 import type * as AgendaConsulta from "@/lib/agenda/consulta";
 import type { ResultadoDaConsulta } from "@/lib/agenda/consulta";
 import type { McpContext } from "@/lib/mcp/types";
@@ -28,10 +29,18 @@ import type { McpContext } from "@/lib/mcp/types";
  *     recebe o bloco residente de quem só consulta;
  *  5. o bloco residente da Agenda nunca nomeia ferramenta que o agente não tem.
  */
-vi.mock("@/app/api/v1/agenda/agendamentos/_handler", () => ({
+vi.mock("@/app/api/v1/agenda/agendamentos/_handler", async (original) => ({
   marcarAgendamentoHandler: vi.fn(),
   alterarAgendamentoHandler: vi.fn(),
   cancelarAgendamentoHandler: vi.fn(),
+  // A chave é a de verdade, sobre a tabela em memória abaixo: dublê aqui já
+  // escondeu um defeito, com um recibo que trazia um campo que a agenda não grava.
+  marcarComChave: (await original<typeof Handler>()).marcarComChave,
+}));
+
+const tabela = vi.hoisted(() => ({ linhas: [] as Record<string, unknown>[] }));
+vi.mock("@/lib/supabase/admin", async () => ({
+  createAdminClient: (await import("../helpers/chaves-em-memoria")).chavesEmMemoria(tabela.linhas),
 }));
 
 vi.mock("@/lib/agenda/consulta", async (original) => {
@@ -40,6 +49,7 @@ vi.mock("@/lib/agenda/consulta", async (original) => {
 });
 
 const { horariosLivresDaOrg, idDoTipoPorSlug } = await import("@/lib/agenda/consulta");
+const { hashDaColuna, hashDoCorpo } = await import("@/lib/api/idempotency");
 const { crmFindAndBookAppointment } = await import("@/lib/mcp/tools/agendamento");
 const handlers = await import("@/app/api/v1/agenda/agendamentos/_handler");
 const { temFerramentaDeMarcacao } = await import("@/lib/agent-engine/agent/inbound-turn");
@@ -138,6 +148,100 @@ describe("crm_find_and_book_appointment", () => {
     const horarios = r.horarios as Array<{ inicio: string; quando: string }>;
     expect(horarios.length).toBeGreaterThan(0);
     expect(horarios.some((h) => HORA_14.test(h.quando))).toBe(true);
+  });
+
+  describe("repetição de um pedido cuja resposta se perdeu", () => {
+    const CHAVE = "5b0c8f7e-1a2b-4c3d-8e9f-0a1b2c3d4e5f";
+    const comChave: McpContext = { ...ctx, idempotencyKey: CHAVE };
+    const PEDIDO = { event_type_slug: "consulta", dia: "2026-09-01", horario: "14:00", contact_id: CONTATO };
+    // As colunas do `select` depois do INSERT em `executarCriacaoDeAgendamento`: sem `contact_id`.
+    const RECIBO = {
+      id: "apt-1",
+      starts_at: "2026-09-01T17:00:00+00:00",
+      ends_at: "2026-09-01T17:30:00+00:00",
+      status: "confirmed",
+      time_zone: "America/Sao_Paulo",
+      revision: 1,
+      meeting_state: null,
+      meeting_url: null,
+    };
+    const marcar = async (pedido = PEDIDO) =>
+      (await crmFindAndBookAppointment.handler(pedido, comChave)) as Record<string, unknown>;
+    /** A primeira tentativa ocupou o horário: ele sai da lista de livres. */
+    const ocuparAs14 = () => {
+      if (!SUCESSO.ok) throw new Error("fixture");
+      vi.mocked(horariosLivresDaOrg).mockResolvedValue({ ...SUCESSO, slots: SUCESSO.slots.slice(1) });
+    };
+    const gravado = (corpo: unknown, over: Record<string, unknown> = {}) => ({
+      id: "linha-1",
+      organization_id: "org-1",
+      key: CHAVE,
+      endpoint: "/api/v1/agenda/agendamentos",
+      request_hash: hashDaColuna(hashDoCorpo(corpo)),
+      status_code: 201,
+      response_body: RECIBO,
+      expires_at: "2026-09-01T12:00:00.000Z",
+      ...over,
+    });
+
+    beforeEach(() => {
+      tabela.linhas.length = 0;
+      vi.mocked(handlers.marcarAgendamentoHandler).mockResolvedValue(RECIBO);
+    });
+
+    it("devolve a marcação que já fez, sem olhar vaga e sem marcar de novo", async () => {
+      const primeira = await marcar();
+      ocuparAs14();
+      const segunda = await marcar();
+
+      expect(segunda).toMatchObject({ marcado: true, inicio: "2026-09-01T17:00:00.000Z", dia: "2026-09-01", quando: primeira.quando });
+      expect(segunda.compromisso).toEqual(primeira.compromisso);
+      expect(handlers.marcarAgendamentoHandler).toHaveBeenCalledTimes(1);
+      expect(horariosLivresDaOrg).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ["outro contato", { contact_id: "22222222-2222-4222-8222-222222222222" }],
+      ["outra hora", { horario: "15:00" }],
+      ["outro dia", { dia: "2026-09-02" }],
+    ])("a mesma chave com %s é conflito, e nada é marcado", async (_caso, over) => {
+      await marcar();
+      expect(await marcar({ ...PEDIDO, ...over })).toMatchObject({ marcado: false, motivo: "idempotency_conflict" });
+      expect(handlers.marcarAgendamentoHandler).toHaveBeenCalledTimes(1);
+    });
+
+    it("primeira tentativa ainda em curso: diz isso, em vez de dizer que o horário está ocupado", async () => {
+      tabela.linhas.push(gravado(PEDIDO, { status_code: null, response_body: null }));
+      ocuparAs14();
+      expect(await marcar()).toMatchObject({ marcado: false, motivo: "idempotency_in_progress" });
+    });
+
+    it("recusa não gasta a chave: aberta a vaga, o mesmo pedido marca", async () => {
+      ocuparAs14();
+      expect(await marcar()).toMatchObject({ marcado: false, motivo: "horario_indisponivel" });
+      vi.mocked(horariosLivresDaOrg).mockResolvedValue(SUCESSO);
+      expect(await marcar()).toMatchObject({ marcado: true });
+    });
+
+    describe("recibo gravado pela versão anterior, com o hash do corpo já resolvido", () => {
+      const CORPO_ANTIGO = { event_type_id: "tipo-1", starts_at: "2026-09-01T17:00:00.000Z", contact_id: CONTATO };
+
+      it("o mesmo pedido é repetição: nada é marcado de novo", async () => {
+        tabela.linhas.push(gravado(CORPO_ANTIGO));
+        ocuparAs14();
+        expect(await marcar()).toMatchObject({ marcado: true, inicio: "2026-09-01T17:00:00.000Z" });
+        expect(handlers.marcarAgendamentoHandler).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["outra hora", { horario: "15:00" }],
+        ["outro contato", { contact_id: "22222222-2222-4222-8222-222222222222" }],
+      ])("com %s continua conflito", async (_caso, over) => {
+        tabela.linhas.push(gravado(CORPO_ANTIGO));
+        expect(await marcar({ ...PEDIDO, ...over })).toMatchObject({ marcado: false, motivo: "idempotency_conflict" });
+        expect(handlers.marcarAgendamentoHandler).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it("o DIA é respeitado: slot de outro dia não serve para a hora pedida", async () => {

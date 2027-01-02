@@ -1228,7 +1228,7 @@ describe("execuções da IA", () => {
 
 describe("retomadas pendentes", () => {
   it("a de negócio pessoal não sai para o token", async () => {
-    const retomada = (n: number, lead_id: string) => ({ id: id(n), lead_id, status: "pending", expires_at: ONTEM });
+    const retomada = (n: number, lead_id: string) => ({ id: id(n), lead_id, status: "pending", expires_at: "2099-01-01T00:00:00.000Z" });
     semear({ crm_lead_reactivations: [retomada(571, NEGOCIO_PESSOAL), retomada(572, NEGOCIO_COMUM)] });
     const ler = async (sessao = false) =>
       ((await (await retomadas(pedido("leads/reactivations", "GET", undefined, sessao))).json()) as {

@@ -104,7 +104,7 @@ describe("publish — etapa de perda exige motivo", () => {
 
 describe("a decisão da casa que o publish espelha", () => {
   it("perda sem motivo novo e sem motivo gravado é lost_reason_required", () => {
-    const v = decideMotivoDaPerda({ etapaDeDestino: { id: PERDA, is_lost: true }, motivo: null, motivoAtual: null });
+    const v = decideMotivoDaPerda({ etapaDeDestino: { id: PERDA, is_lost: true }, motivo: null, motivoAtual: null, statusAtual: "open" });
     expect(v.ok).toBe(false);
     if (v.ok) return;
     expect(v.codigo).toBe("lost_reason_required");
@@ -112,7 +112,7 @@ describe("a decisão da casa que o publish espelha", () => {
 
   it("perda com motivo passa e o patch grava junto", () => {
     expect(
-      decideMotivoDaPerda({ etapaDeDestino: { id: PERDA, is_lost: true }, motivo: "no_response", motivoAtual: null }),
+      decideMotivoDaPerda({ etapaDeDestino: { id: PERDA, is_lost: true }, motivo: "no_response", motivoAtual: null, statusAtual: "open" }),
     ).toEqual({ ok: true, patch: { lost_reason: "no_response" } });
   });
 });

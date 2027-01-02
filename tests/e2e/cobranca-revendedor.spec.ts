@@ -87,6 +87,9 @@ test("[P0] primeira cobrança: conectar, assinar, atrasar, suspender e voltar so
       expect(gravada.error).toBeNull();
       return gravada.data?.valor;
     }).toBe("ligado");
+    // A linha do módulo mostra o resumo; a consequência inteira (quem já existe fica
+    // isento) está a um clique, em "O que muda ao ligar e desligar".
+    await page.locator('[id="cobranca"] summary', { hasText: "O que muda ao ligar e desligar" }).click();
     await expect(page.getByText(/Empresas que já existem ficam isentas/)).toBeVisible();
     await page.screenshot({ path: `${EVIDENCIA}/sistema-cobranca-ligada.png`, fullPage: true });
     await page.goto("/admin/dashboard");

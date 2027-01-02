@@ -3,7 +3,8 @@
  *
  * Usa o mesmo `sendMessageHandler` das campanhas e das automações: a guarda de
  * organização suspensa, o contato que pediu para não receber (`is_blocked`), a
- * janela do canal oficial e a auditoria do envio valem aqui também.
+ * janela de 24 h do canal oficial (`janela_fechada`, #7583) e a auditoria do
+ * envio valem aqui também.
  *
  * O desfecho é `encaminhada`, nunca "enviada": o handler devolve a linha de
  * `messages`, e ela pode estar em `queued` esperando o canal. Quem diz se saiu é
@@ -18,6 +19,7 @@ import { beginServiceAtOrigin } from "@/lib/atendimento/origem";
 import { roleAtLeast } from "@/lib/auth/types";
 import { kindFromMime } from "@/lib/messaging/media/upload-validation";
 import { OrgNaoOperanteError } from "@/lib/organizacao/operante";
+import { CODIGO_DO_ENVIO_INCERTO, mensagemIncerta } from "@/lib/channels/falha-de-envio";
 import type { SendMessageInput } from "@/lib/schemas";
 
 export interface AgendamentoParaEnvio {
@@ -134,7 +136,7 @@ export async function encaminharAgendamento(admin: SupabaseClient, ag: Agendamen
       metadata: { source: "scheduled_message", scheduled_message_id: ag.id, idempotency_key: chave },
     };
     const message = await sendMessageHandler(admin, ctx, input);
-    if (message.status === "failed") return { desfecho: "falhou", motivo: "envio_recusado" };
+    if (message.status === "failed") return { desfecho: "falhou", motivo: mensagemIncerta(message) ? CODIGO_DO_ENVIO_INCERTO : "envio_recusado" };
     return { desfecho: "encaminhada", message_id: message.id };
   } catch (err) {
     if (err instanceof OrgNaoOperanteError) return { desfecho: "org_parada" };

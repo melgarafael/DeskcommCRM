@@ -6,14 +6,17 @@
  * cancelar segura o aviso que não saiu, o anti-ban do número é respeitado, o
  * destino nunca é número da própria organização, e nenhum desfecho é `error`.
  */
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import type { CanalDoAviso, DecisaoDePacing } from "@/lib/escalacao/aviso-ao-suporte";
+import type { AvaliacaoDoModelo } from "@/lib/escalacao/modelo-do-aviso";
 import type { EventRow } from "@/lib/event-log/dispatcher";
 
 import {
   aplicaAvisoDeAgendamento,
   aplicaResumoDoDia,
+  createSupabaseAvisoDeAgendamentoDb,
   ehMadrugada,
   type AgendamentoDoAviso,
   type AvisoDeAgendamentoDb,
@@ -40,7 +43,7 @@ interface Mundo {
   pacing: DecisaoDePacing;
   destinoProprio: boolean;
   anonimizado: boolean;
-  entregas: Map<string, EntregaDeAgendamento & { event_id?: string; dia?: string; alvo?: string }>;
+  entregas: Map<string, EntregaDeAgendamento & { event_id?: string; dia?: string; alvo?: string; erro_codigo?: string | null }>;
   enviadas: string[];
   /** O endereço de cada envio, na mesma ordem de `enviadas`. */
   para: string[];
@@ -52,6 +55,10 @@ interface Mundo {
   envioFalha: boolean;
   /** O relógio da rodada, visível ao fake da reivindicação. */
   relogio: Date;
+  /** Como o banco avalia cada modelo pedido (migration 9812). Ausente = inexistente. */
+  modelos: Map<string, AvaliacaoDoModelo>;
+  /** O modelo de cada envio (`null` = texto livre), na ordem de `enviadas`. */
+  modeloDoEnvio: Array<string | null>;
 }
 
 function novoMundo(): Mundo {
@@ -85,6 +92,8 @@ function novoMundo(): Mundo {
     auditMeta: [],
     envioFalha: false,
     relogio: TARDE,
+    modelos: new Map(),
+    modeloDoEnvio: [],
   };
 }
 
@@ -117,6 +126,8 @@ function db(): AvisoDeAgendamentoDb {
     contatoAnonimizado: async () => mundo.anonimizado,
     nomeDoContato: async () => "Maria Souza",
     marcaDaOrganizacao: async () => ({ nome: "Clínica Sol", idioma: "pt-BR" }),
+    carregaModeloDoAviso: async (_o, _c, modeloId) =>
+      mundo.modelos.get(modeloId) ?? { ok: false, motivo: "inexistente" },
     carregaConfig: async () => mundo.config,
     fusoDaOrganizacao: async () => FUSO,
     carregaAgendamento: async () => mundo.agendamento,
@@ -188,10 +199,11 @@ function deps(agora: Date, origem: "worker" | "request" = "worker"): AvisoDeAgen
     transporte: {
       configurado: async () => true,
       resolveDestino: async (_o, _c, tel) => (tel.endsWith("@g.us") ? tel : `${tel.replace("+", "")}@c.us`),
-      envia: async (_o, _c, to, body) => {
+      envia: async (_o, _c, to, body, opcoes) => {
         if (mundo.envioFalha || (mundo.grupoFalha && to.endsWith("@g.us"))) throw new Error("recusado");
         mundo.enviadas.push(body);
         mundo.para.push(to);
+        mundo.modeloDoEnvio.push(opcoes?.modelo?.id ?? null);
         return { externalId: `x${mundo.enviadas.length}` };
       },
     },
@@ -637,5 +649,159 @@ describe("aviso também no grupo do WhatsApp", () => {
     const r = await aplicaAvisoDeAgendamento(d, evento("appointment.created", "ev1", TARDE));
     expect(r.status).toBe("retry");
     expect(mundo.para).toEqual([NUMERO]);
+  });
+});
+
+describe("número que só manda modelo aprovado (migration 9812)", () => {
+  const MODELO = "44444444-4444-4444-8444-444444444444";
+  const aprovado: AvaliacaoDoModelo = {
+    ok: true,
+    modelo: {
+      id: MODELO,
+      name: "aviso_agenda",
+      language: "es",
+      chave: "1",
+      corpo: "📅 Agenda\n\n{{1}}\n\nAbrí el CRM para ver el detalle.",
+    },
+  };
+
+  beforeEach(() => {
+    mundo.canal = { id: CANAL, status: "WORKING", archived_at: null, aceitaMensagemLivre: false };
+  });
+
+  it("sem modelo escolhido continua condenado como antes: não há como avisar por esse número", async () => {
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.rescheduled", "ev1", TARDE));
+    expect(r.status).toBe("skipped");
+    expect(mundo.enviadas).toHaveLength(0);
+    expect([...mundo.entregas.values()][0]?.erro_codigo).toBe("canal_nao_aceita_aviso_livre");
+    expect(mundo.auditadas).toEqual(["agenda.aviso_whatsapp_falhou"]);
+  });
+
+  it("com modelo aprovado, o aviso de remarcação sai DENTRO do modelo", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, aprovado);
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.rescheduled", "ev1", TARDE));
+    expect(r.status).toBe("ok");
+    expect(mundo.modeloDoEnvio).toEqual([MODELO]);
+    expect(mundo.enviadas[0]).toContain("Cliente: Maria");
+    expect(mundo.auditadas).toEqual(["agenda.aviso_whatsapp_enviado"]);
+  });
+
+  it("modelo que deixou de valer (pausado, apagado, de outra conexão) condena sem mandar texto livre", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, { ok: false, motivo: "nao_aprovado" });
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.created", "ev1", TARDE));
+    expect(r.status).toBe("skipped");
+    expect(mundo.enviadas).toHaveLength(0);
+    expect([...mundo.entregas.values()][0]?.erro_codigo).toBe("canal_nao_aceita_aviso_livre");
+  });
+
+  it("leitura do modelo que falhou adia (retry), não condena", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, { ok: false, motivo: "indeterminado" });
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.cancelled", "ev1", TARDE));
+    expect(r.status).toBe("retry");
+    expect(mundo.enviadas).toHaveLength(0);
+    const e = [...mundo.entregas.values()][0]!;
+    expect(e.status).toBe("pendente");
+    expect(e.erro_codigo).toBe("indeterminado");
+  });
+
+  it("o resumo das 7h também sai dentro do modelo", async () => {
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, aprovado);
+    const r = await aplicaResumoDoDia(deps(SETE_E_DEZ), ORG);
+    expect(r.status).toBe("ok");
+    expect(mundo.modeloDoEnvio).toEqual([MODELO]);
+    expect(mundo.enviadas[0]).toContain("agenda de hoje");
+  });
+
+  it("na conexão que aceita texto livre o modelo escolhido é ignorado: sai texto, como sempre", async () => {
+    mundo.canal = { id: CANAL, status: "WORKING", archived_at: null, aceitaMensagemLivre: true };
+    mundo.config = { ...mundo.config!, modelo_id: MODELO };
+    mundo.modelos.set(MODELO, aprovado);
+    const r = await aplicaAvisoDeAgendamento(deps(TARDE), evento("appointment.created", "ev1", TARDE));
+    expect(r.status).toBe("ok");
+    expect(mundo.modeloDoEnvio).toEqual([null]);
+  });
+});
+
+describe("carregaConfig — a queda para o modelo do aviso de caso (migration 9812)", () => {
+  const DE_CASO = "66666666-6666-4666-8666-666666666666";
+  const PROPRIO = "77777777-7777-4777-8777-777777777777";
+
+  /** Só o que `carregaConfig` lê: `from(tabela).select().eq("organization_id").maybeSingle()`. */
+  function adminCom(linhas: Record<string, Record<string, unknown>>): SupabaseClient {
+    const from = (tabela: string) => {
+      let org: unknown = null;
+      const q = {
+        select: () => q,
+        eq: (coluna: string, valor: unknown) => {
+          if (coluna === "organization_id") org = valor;
+          return q;
+        },
+        maybeSingle: async () => {
+          const linha = linhas[tabela];
+          return { data: linha && org === ORG ? linha : null, error: null };
+        },
+      };
+      return q;
+    };
+    return { from } as unknown as SupabaseClient;
+  }
+  const naoUsado = async (): Promise<never> => {
+    throw new Error("não usado por carregaConfig");
+  };
+  const doCaso = {
+    carregaCanal: naoUsado,
+    destinoEhDaPropriaOrganizacao: naoUsado,
+    contatoAnonimizado: naoUsado,
+    nomeDoContato: naoUsado,
+    marcaDaOrganizacao: naoUsado,
+    carregaModeloDoAviso: naoUsado,
+  };
+  const daAgenda = (modelo_id: string | null) => ({
+    organization_id: ORG,
+    usa_numero_do_aviso_de_caso: true,
+    channel_session_id: null,
+    telefone_destino: null,
+    grupo_destino: null,
+    ligado: true,
+    lembrar_antes: false,
+    resumo_so_com_agendamento: false,
+    modelo_id,
+  });
+  const doAvisoDeCaso = (modelo_id: string | null) => ({
+    channel_session_id: CANAL,
+    telefone_destino: "+5531999998888",
+    modelo_id,
+  });
+
+  it("sem modelo escolhido aqui, vale o modelo do aviso de caso", async () => {
+    const admin = adminCom({
+      config_aviso_de_agendamento: daAgenda(null),
+      config_aviso_de_caso: doAvisoDeCaso(DE_CASO),
+    });
+    const cfg = await createSupabaseAvisoDeAgendamentoDb(admin, doCaso).carregaConfig(ORG);
+    expect(cfg?.channel_session_id).toBe(CANAL);
+    expect(cfg?.modelo_id).toBe(DE_CASO);
+  });
+
+  it("o modelo escolhido aqui vale mais que o do aviso de caso", async () => {
+    const admin = adminCom({
+      config_aviso_de_agendamento: daAgenda(PROPRIO),
+      config_aviso_de_caso: doAvisoDeCaso(DE_CASO),
+    });
+    const cfg = await createSupabaseAvisoDeAgendamentoDb(admin, doCaso).carregaConfig(ORG);
+    expect(cfg?.modelo_id).toBe(PROPRIO);
+  });
+
+  it("sem modelo nem aqui nem no aviso de caso, fica sem modelo", async () => {
+    const admin = adminCom({
+      config_aviso_de_agendamento: daAgenda(null),
+      config_aviso_de_caso: doAvisoDeCaso(null),
+    });
+    const cfg = await createSupabaseAvisoDeAgendamentoDb(admin, doCaso).carregaConfig(ORG);
+    expect(cfg?.modelo_id).toBeNull();
   });
 });

@@ -101,10 +101,14 @@ function rotuloDoMotivo(motivo: string | null, t: (texto: string) => string): st
       return t("contato anonimizado");
     case "anexo_indisponivel":
       return t("o anexo não estava disponível no armazenamento");
+    case "janela_fechada":
+      return t("o cliente não escreveu nas últimas 24 horas; fora desse prazo, só um modelo aprovado pode sair");
     // Cobre qualquer recusa do envio (modo de teste, canal excluído, erro do
     // provedor…): a causa certa está na mensagem que falhou, na conversa.
     case "envio_recusado":
       return t("o envio foi recusado; veja o motivo na mensagem, dentro da conversa");
+    case "envio_incerto":
+      return t("o canal não confirmou o envio; confira na conversa se a mensagem chegou");
     default:
       return motivo;
   }

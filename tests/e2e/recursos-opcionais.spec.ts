@@ -84,7 +84,7 @@ test("admin da empresa acha os recursos opcionais e o Ajustar leva à tela certa
   await expect(page.getByRole("heading", { level: 1, name: "Distribuição de atendimento" })).toBeVisible();
 });
 
-test("dono do servidor vê a porta Recursos opcionais e os três blocos no Admin", async ({ page }) => {
+test("dono do servidor vê a porta Recursos opcionais e as quatro abas no Admin", async ({ page }) => {
   // O `e2e-dono` só é platform admin se um seed anterior o promoveu; sem esta
   // afirmação a spec mediria a ordem de execução em vez do produto.
   await afirmarDonoDoServidor(lerCreds().users.dono!.email);
@@ -95,9 +95,11 @@ test("dono do servidor vê a porta Recursos opcionais e os três blocos no Admin
   await expect(page).toHaveURL(/\/admin\/sistema$/);
 
   await expect(page.getByRole("heading", { level: 1, name: "Recursos opcionais" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Módulos", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Comportamento", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Depende do servidor" })).toBeVisible();
+  for (const aba of ["Módulos", "Regras", "Empresas"]) {
+    await expect(page.getByRole("tab", { name: aba, exact: true })).toBeVisible();
+  }
+  await page.getByRole("tab", { name: "Servidor", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/sistema\?aba=servidor$/);
 
   // Só leitura, com estado detectado — e nada que se pareça com valor de segredo.
   const email = page.locator('[data-recurso="email"]');

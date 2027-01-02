@@ -46,6 +46,7 @@ import { env } from "@/lib/env";
  */
 export async function PublicEnvScript({
   marca,
+  videochamada = env.JITSI_SERVER_URL,
 }: {
   /**
    * A marca da INSTALAÇÃO já resolvida (banco acima, `.env` embaixo). Quem
@@ -53,6 +54,8 @@ export async function PublicEnvScript({
    * virar uma segunda fonte de verdade sobre precedência de marca.
    */
   readonly marca: { readonly name: string; readonly logoUrl: string | null };
+  /** Já resolvida pelo layout (tela acima, `.env` embaixo): `lib/video/servidor.ts`. */
+  readonly videochamada?: string;
 }) {
   await headers();
 
@@ -74,8 +77,8 @@ export async function PublicEnvScript({
     // Servidor de videochamada (Jitsi, #2440): URL pública, não segredo, e
     // precisa ser do RUNTIME pelo mesmo motivo da marca — self-hoster roda
     // imagem pré-buildada e NEXT_PUBLIC_* seria queimada no build. Vazio =
-    // a instalação não oferece videochamada (lib/video/jitsi.ts).
-    JITSI_SERVER_URL: env.JITSI_SERVER_URL,
+    // a instalação não oferece videochamada, ou ela foi desligada pela tela.
+    JITSI_SERVER_URL: videochamada,
   })
     // Evita quebrar o </script> se algum valor contiver a sequência.
     .replace(/</g, "\\u003c");

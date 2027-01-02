@@ -683,6 +683,48 @@ describe("tela de atualização — o botão de força (#2756)", () => {
     expect(screen.queryByRole("button", { name: "Forçar atualização" })).toBeNull();
   });
 
+  it("mostra avisos e changelog da instalação personalizada sem oferecer atualização", () => {
+    renderTela({
+      ...CHANGELOG_LONGO,
+      manual_reconciliation_required: true,
+      notes: {
+        complete: false,
+        requires_attention: [{ version: "1.4.0", texto: "Revise a configuração antes de migrar." }],
+        sections: [
+          { version: "1.5.0", body: "Melhoria na lista de tarefas." },
+          { version: "1.4.0", body: "Novo filtro de conversas." },
+        ],
+      },
+    });
+
+    expect(screen.getByRole("heading", { name: "Instalação personalizada" })).toBeInTheDocument();
+    expect(screen.getByText("Nova versão · 1.5.0")).toBeInTheDocument();
+    expect(screen.getByText(/Requer atenção/)).toBeVisible();
+    expect(screen.getByText(/Revise a configuração/)).toBeVisible();
+    expect(screen.getByText(/Este histórico começa na versão/)).toBeVisible();
+    expect(screen.getByText("Melhoria na lista de tarefas.")).toBeVisible();
+    const anterior = screen.getByText("Versão 1.4.0", { selector: "summary" });
+    expect(anterior.closest("details")).not.toHaveAttribute("open");
+    expect(screen.queryByRole("button", { name: /atualizar|forçar|voltar/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Agendar atualização" })).toBeNull();
+  });
+
+  it("mantém o diagnóstico de resultado desconhecido sem sugerir atualização da instalação personalizada", () => {
+    const dados = falha({ status: "unknown" });
+    renderTela({
+      ...dados,
+      identity: { ...dados.identity!, customized: true },
+      manual_reconciliation_required: true,
+      update_available: true,
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Não sei dizer como terminou" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Atualizar agora" })).toBeNull();
+    expect(screen.queryByText(/bash hostgator-setup-kit\/update\.sh/)).toBeNull();
+  });
+
   it("personalização não ganha força mesmo com capacidade anunciada", () => {
     const dados = falha();
     renderTela({

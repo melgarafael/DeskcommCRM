@@ -15,8 +15,8 @@
  *
  * A auditoria de design (G1/G2) fecha o problema por outro lado: o campo
  * divide a linha só com o que É da linha (`acaoDaBusca` no computador,
- * «Filtros» no celular) e os chips + os seletores foram para uma fila única
- * que rola por dentro. `md:basis-full` sai; o campo volta a ter ~200 px sem
+ * «Filtros» no celular) e os chips + os seletores foram para a linha de
+ * filtros abaixo das abas (com o painel «Filtros · N»). `md:basis-full` sai; o campo volta a ter ~200 px sem
  * empilhar nada.
  *
  * ─── O que este teste prende ────────────────────────────────────────────────
@@ -26,19 +26,22 @@
  *   - a linha da busca aceita quebra (`flex-wrap`);
  *   - o invólucro do campo NÃO pede mais a linha inteira (`md:basis-full`
  *     sumiu) e segue com `flex-1` + `min-w-0`;
- *   - os chips não têm faixa própria: moram na `fila-de-filtros`, escondida
- *     abaixo de `md` (`hidden md:flex`), que não quebra e rola por dentro;
+ *   - os chips não dividem a linha da busca: moram na `linha-de-filtros`,
+ *     escondida abaixo de `md` (`hidden md:flex`), que não rola por dentro;
  *   - a busca fica FORA da fila;
  *   - a ação que vem de fora mora ao lado do campo, não dentro dele.
  *
  * Sem o conserto (busca de volta a dividir a linha com os chips, ou chips
- * fora da fila) as asserções de `flex-1`, posição e `fila-de-filtros` falham.
+ * fora da linha) as asserções de `flex-1`, posição e `linha-de-filtros` falham.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 import { InboxFilters, type InboxFiltersValue } from "@/components/inbox/InboxFilters";
 
+vi.mock("@/hooks/inbox/useMinhasNaoLidas", () => ({
+  useMinhasNaoLidas: () => ({ data: 0 }),
+}));
 vi.mock("@/hooks/i18n/useT", () => ({ useT: () => (s: string) => s }));
 vi.mock("@/hooks/channels/useChannelSessions", () => ({
   useChannelSessions: () => ({ data: [] }),
@@ -68,14 +71,14 @@ function classes(el: Element): string[] {
 }
 
 describe("busca da lista na coluna padrão (#6051), com o topo compacto", () => {
-  it("no computador a busca divide a linha e os chips moram na fila única", () => {
+  it("no computador a busca divide a linha e os chips moram na linha de filtros", () => {
     render(<InboxFilters value={VALUE} onChange={() => {}} />);
 
     const campo = screen.getByLabelText("Buscar conversas");
     const involucro = campo.parentElement!;
     const linha = involucro.parentElement!;
     const chips = screen.getByRole("button", { name: "Não lidos" }).parentElement!;
-    const fila = screen.getByTestId("fila-de-filtros");
+    const fila = screen.getByTestId("linha-de-filtros");
 
     // A linha precisa poder quebrar: em 272 px nada cabe ao lado de nada.
     expect(
@@ -92,13 +95,12 @@ describe("busca da lista na coluna padrão (#6051), com o topo compacto", () => 
     expect(classes(involucro)).toContain("flex-1");
     expect(classes(involucro)).toContain("min-w-0");
 
-    // Os chips não ocupam faixa própria: moram na fila única, ao lado dos
-    // seletores, que não quebra e rola por dentro.
+    // «Não lidos» mora na linha de filtros, ao lado de «Filtros · N» — os
+    // seletores foram para o painel, e nada rola por dentro escondido.
     expect(fila.contains(chips)).toBe(true);
     expect(classes(fila)).toContain("hidden");
     expect(classes(fila)).toContain("md:flex");
-    expect(classes(fila)).toContain("flex-nowrap");
-    expect(classes(fila)).toContain("overflow-x-auto");
+    expect(classes(fila)).not.toContain("overflow-x-auto");
 
     // A busca fica FORA da fila — a fila é só de filtro.
     expect(fila.contains(campo)).toBe(false);

@@ -39,7 +39,7 @@ import {
 } from "@/lib/metrics/passagem-de-etapa";
 import { separarValoresDoPeriodo, type ValoresDoPeriodo } from "@/lib/metrics/valores-do-periodo";
 import { buscaEmLotes } from "@/lib/supabase/em-lotes";
-import { lerPaginado } from "@/lib/supabase/pagina";
+import { lerPaginado, lerPaginadoEmLotes } from "@/lib/supabase/pagina";
 
 /** A janela de quem não informa período: os últimos 30 dias até agora. */
 export const JANELA_PADRAO_DO_FUNIL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -110,6 +110,18 @@ interface LeadCru {
 
 const COLUNAS_DO_LEAD =
   "id, pipeline_id, stage_id, status, source, value_cents, currency, created_at, closed_at, recurring_value_cents, recurring_period, nao_comercial_em, lost_reason, levado_para:source_metadata->movido_para->>lead_id";
+
+/**
+ * `a` é anterior a `b`? Os dois como o PostgREST devolve: em microssegundos e sem
+ * os zeros do fim. `Date.parse` corta em milissegundos, então dentro do mesmo
+ * milissegundo quem decide são as casas que ele cortou.
+ */
+function antesDe(a: string, b: string): boolean {
+  const ms = Date.parse(a) - Date.parse(b);
+  if (ms !== 0) return ms < 0;
+  const micros = (t: string) => (/\.(\d+)/.exec(t)?.[1] ?? "").padEnd(6, "0").slice(3, 6);
+  return micros(a) < micros(b);
+}
 
 /** Número do jsonb vira `null` se não for número de verdade — nunca NaN. */
 function numeroOuNull(valor: unknown): number | null {
@@ -328,25 +340,23 @@ export async function carregarFunilDaOrganizacao(
   // funil, e só a cópia separa os dois casos. Por isso as cópias são lidas, em
   // lote e na organização, para o perdido com vínculo e sem o motivo próprio
   // (com o motivo próprio ele já sai).
-  const idsDasCopias = [
-    ...new Set(
-      [...porId.values()].flatMap((l) =>
-        l.status === "lost" &&
-        l.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA &&
-        l.levado_para?.trim()
-          ? [l.levado_para.trim()]
-          : [],
-      ),
-    ),
-  ];
-  const leituraDasCopias = await buscaEmLotes<{ id: string; retomado_de_lead_id: string | null }>(
-    idsDasCopias,
-    (lote) =>
-      supabase
-        .from("crm_leads")
-        .select("id, retomado_de_lead_id")
-        .eq("organization_id", orgId)
-        .in("id", lote),
+  const soComVinculo = [...porId.values()].filter(
+    (l) =>
+      l.status === "lost" &&
+      l.lost_reason?.trim() !== MOTIVO_DA_TRANSFERENCIA &&
+      l.levado_para?.trim(),
+  );
+  const idsDasCopias = [...new Set(soComVinculo.map((l) => l.levado_para!.trim()))];
+  const leituraDasCopias = await buscaEmLotes<{
+    id: string;
+    retomado_de_lead_id: string | null;
+    copia_de: string | null;
+  }>(idsDasCopias, (lote) =>
+    supabase
+      .from("crm_leads")
+      .select("id, retomado_de_lead_id, copia_de:source_metadata->clonado_de->>lead_id")
+      .eq("organization_id", orgId)
+      .in("id", lote),
   );
   if (leituraDasCopias.error) {
     return {
@@ -355,17 +365,60 @@ export async function carregarFunilDaOrganizacao(
       erro: `crm_leads: cópias da troca: ${leituraDasCopias.error.message}`,
     };
   }
-  const retomadaDe = new Map(leituraDasCopias.data.map((c) => [c.id, c.retomado_de_lead_id]));
-  const destinoETroca = (l: LeadCru): boolean => {
-    const copia = l.levado_para?.trim();
+  const copias = new Map(leituraDasCopias.data.map((c) => [c.id, c]));
+  const levadosPeloVinculo = soComVinculo.filter((l) => {
+    const copia = copias.get(l.levado_para!.trim());
     // Vínculo para uma cópia que a leitura não vê (apagada, ou fora do que quem está na sessão enxerga): a
     // origem fica, senão o negócio não contaria em lugar nenhum. A origem com o motivo próprio sai de qualquer jeito (`saiuPorTrocaDeFunil`).
-    if (!copia || !retomadaDe.has(copia)) return false;
-    return retomadaDe.get(copia) !== l.id;
-  };
+    if (!copia || copia.retomado_de_lead_id === l.id) return false;
+    // Vínculo HERDADO: a cópia nasce com o `movido_para` da origem, que aponta para a cópia de outro card.
+    const copiaDe = copia.copia_de?.trim();
+    return !copiaDe || copiaDe === l.id;
+  });
+
+  // O vínculo sobrevive à reabertura: o card levado, reaberto e perdido de verdade
+  // ainda aponta para a cópia. Quem data a troca é a atividade de ida, gravada logo
+  // DEPOIS do fecho que ela descreve: se todas as idas do card são anteriores ao
+  // `closed_at` atual, este fecho é outro, e é perda. Sem ida gravada (o pedido caiu
+  // antes de gravar) nada data a troca, e vale o vínculo.
+  const leituraDasIdas = await lerPaginadoEmLotes<AtividadeCrua>(
+    levadosPeloVinculo.map((l) => l.id),
+    (lote, inicio, fim, contar) =>
+      supabase
+        .from("crm_lead_activities")
+        .select("lead_id, payload, performed_at", contar ? { count: "exact" } : undefined)
+        .eq("organization_id", orgId)
+        .eq("type", "demand_closed")
+        .is(CHAVE_DO_ATENDIMENTO, null)
+        .in("lead_id", lote)
+        .order("performed_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(inicio, fim),
+  );
+  if (leituraDasIdas.erro) {
+    return {
+      ok: false,
+      motivo: "leitura",
+      erro: `crm_lead_activities: idas da troca: ${leituraDasIdas.erro}`,
+    };
+  }
+  const ultimaIda = new Map<string, string>();
+  for (const a of leituraDasIdas.linhas) {
+    if (!ehIdaParaOutroFunil(a.payload)) continue;
+    const anterior = ultimaIda.get(a.lead_id);
+    if (!anterior || antesDe(anterior, a.performed_at)) ultimaIda.set(a.lead_id, a.performed_at);
+  }
+  const fechoETroca = new Set(
+    levadosPeloVinculo
+      .filter((l) => {
+        const ida = ultimaIda.get(l.id);
+        return !ida || !l.closed_at || !antesDe(ida, l.closed_at);
+      })
+      .map((l) => l.id),
+  );
   const saiuDaTroca = new Set(
     [...porId.values()]
-      .filter((l) => saiuPorTrocaDeFunil({ ...l, destino_e_troca: destinoETroca(l) }))
+      .filter((l) => saiuPorTrocaDeFunil({ ...l, destino_e_troca: fechoETroca.has(l.id) }))
       .map((l) => l.id),
   );
 
@@ -432,7 +485,10 @@ export async function carregarFunilDaOrganizacao(
   );
 
   const truncado =
-    leituraDeAtividades.truncado || leituraDeCriados.truncado || leituraDeEncerrados.truncado;
+    leituraDeAtividades.truncado ||
+    leituraDeCriados.truncado ||
+    leituraDeEncerrados.truncado ||
+    leituraDasIdas.truncado;
 
   // ─── As DUAS parcelas do período (fatia 2, item 1, da #3602) ──────────────
   //

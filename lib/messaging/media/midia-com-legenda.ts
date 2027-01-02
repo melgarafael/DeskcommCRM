@@ -34,7 +34,7 @@
  * `.webm` cai nesse caso de propósito — a MESMA extensão serve a áudio e a vídeo,
  * e mandar um como o outro é o envio errado que ninguém vê.
  */
-import { kindFromMime } from "./upload-validation";
+import { kindFromMime, MIME_COMPACTADO_POR_EXTENSAO } from "./upload-validation";
 
 /** O que a legenda pode acompanhar. */
 export type TipoDeMidiaComLegenda = "image" | "video" | "audio" | "document";
@@ -81,7 +81,8 @@ const MIME_POR_EXTENSAO: Record<string, string> = {
   pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   txt: "text/plain",
   csv: "text/csv",
-  zip: "application/zip",
+  // compactados — o mapa é o MESMO do upload (`MIME_COMPACTADO_POR_EXTENSAO`), sem segunda cópia.
+  ...MIME_COMPACTADO_POR_EXTENSAO,
 };
 
 /** Extensão da URL, minúscula e sem query/âncora. `null` quando não há ou a URL é inválida. */

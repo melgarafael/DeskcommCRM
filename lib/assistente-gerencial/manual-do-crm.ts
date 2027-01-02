@@ -26,9 +26,36 @@ export async function consultarManual(
   papel: Role,
   visiveis: readonly string[],
   atual: string,
+  modulos = [followups, webhooks].map((licao) => Modulo.parse(licao)),
+  pergunta?: string,
 ) {
-  const modulos = [followups, webhooks].map((licao) => Modulo.parse(licao));
   const termos = [...new Set(palavras(assunto))];
+  // Na busca entre áreas, um termo raro presente nos passos (ex. QR)
+  // distingue aulas que compartilham palavras como "número" e "mensagem".
+  const porPalavra = new Map<string, number>();
+  if (pergunta) {
+    const comuns = new Set(
+      "me um da de do em no na os as por ai ele eh foi se eu manual ensina".split(" "),
+    );
+    const alvo = new Set([...termos, ...palavras(pergunta)].filter((t) => !comuns.has(t)));
+    for (const modulo of modulos.filter((m) => visiveis.includes(m.tela))) {
+      const texto = modulo.licoes
+        .filter((l) => roleAtLeast(papel, l.papel))
+        .flatMap((l) => [l.titulo, l.objetivo, ...l.busca, ...l.passos.map((p) => p.texto)])
+        .join(" ");
+      for (const palavra of new Set(palavras(texto))) {
+        if (alvo.has(palavra)) porPalavra.set(palavra, (porPalavra.get(palavra) ?? 0) + 1);
+      }
+    }
+  }
+  const relevancia = (texto: string) => {
+    let soma = 0;
+    for (const t of new Set(palavras(texto))) {
+      const frequencia = porPalavra.get(t);
+      if (frequencia) soma += Math.log(1 + modulos.length / frequencia);
+    }
+    return soma;
+  };
   const pontos = (texto: string) => {
     const termosDoTexto = new Set(palavras(texto));
     return termos.filter((t) => termosDoTexto.has(t)).length;
@@ -40,7 +67,10 @@ export async function consultarManual(
         !d.agenciaOnly && visiveis.includes(d.href) && roleAtLeast(papel, d.minRole ?? "viewer"),
     )
     .flatMap((d) => {
-      const base = pontos(d.label) * 3 + pontos(d.description);
+      const base =
+        pontos(d.label) * 3 +
+        pontos(d.description) +
+        (pergunta ? 2 * relevancia(d.label + " " + d.description) : 0);
       const licoes = modulos
         .filter((m) => m.tela === d.href)
         .flatMap((m) =>
@@ -48,8 +78,14 @@ export async function consultarManual(
             .filter((l) => roleAtLeast(papel, l.papel))
             .map((l) => ({
               licao: l,
-              nota:
-                pontos(l.titulo) * 3 + Math.max(0, ...l.busca.map(pontos)) * 3 + pontos(l.objetivo),
+              nota: pergunta
+                ? relevancia(l.titulo) * 2 +
+                  Math.max(0, ...l.busca.map(relevancia)) +
+                  relevancia(l.objetivo) +
+                  2 * Math.max(0, ...l.passos.map((p) => relevancia(p.texto)))
+                : pontos(l.titulo) * 3 +
+                  Math.max(0, ...l.busca.map(pontos)) * 3 +
+                  pontos(l.objetivo),
             })),
         )
         .sort((a, b) => b.nota - a.nota);

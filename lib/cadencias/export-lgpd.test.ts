@@ -9,14 +9,16 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => ({
     estado.lidas.push(tabela);
     const objeto = tabela === "organizations" ? { legal_name: "Empresa Sintética", country: "BR", timezone: "America/Sao_Paulo" }
       : tabela === "contacts" ? { id: "contato-a", name: "Pessoa Sintética", custom_fields: {}, tags: [], source_metadata: {} }
-      : tabela === "modulos_instalados" && estado.instalado ? { modulo: "cadencias" } : null;
+      : null;
+    // Só Cadências está instalado: a resposta depende do módulo perguntado.
+    let modulo: unknown;
     const linhas = tabela === "email_cadence_enrollments" ? [{ id: "inscricao-a", status: "parada", motivo_parada: "descadastro", rastreio_consentido: false }]
       : tabela === "email_cadence_events" ? [{ id: "evento-a", enrollment_id: "inscricao-a", tipo: "descadastrou" }] : [];
     const error = tabela === "email_cadence_enrollments" && estado.falha ? { code: "42P01", message: "tabela faltou" } : null;
     const q: unknown = new Proxy({}, { get: (_, prop) => {
       if (prop === "then") return (ok: (v: unknown) => unknown, falha: (e: unknown) => unknown) => Promise.resolve({ data: error ? null : linhas, error, count: 0 }).then(ok, falha);
-      if (prop === "maybeSingle" || prop === "single") return async () => ({ data: objeto, error: null });
-      return () => q;
+      if (prop === "maybeSingle" || prop === "single") return async () => ({ data: tabela === "modulos_instalados" && estado.instalado && modulo === "cadencias" ? { modulo } : objeto, error: null });
+      return (coluna?: unknown, valor?: unknown) => { if (prop === "eq" && coluna === "modulo") modulo = valor; return q; };
     } });
     return q;
   }, rpc: async () => ({ data: null, error: null }),

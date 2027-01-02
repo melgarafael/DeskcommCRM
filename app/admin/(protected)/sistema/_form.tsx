@@ -4,8 +4,10 @@ import { useState, useTransition } from "react";
 
 import { updateComportamento } from "@/app/actions/settings/updateComportamento";
 import { updateModuloDaInstalacao } from "@/app/actions/settings/updateModuloDaInstalacao";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
+import { Badge } from "@/components/ui/badge";
+import { BarraDeFiltros, FiltroDeLista } from "@/components/ui/barra-de-filtros";
+import { Input } from "@/components/ui/input";
+import { GrupoDeAjustes, LinhaDeAjuste } from "@/components/ui/linha-de-ajuste";
 import {
   Select,
   SelectContent,
@@ -16,7 +18,10 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/hooks/i18n/useT";
 import { caminhoDaPorta, ondeOModuloAparece } from "@/lib/navigation/onde-o-modulo-aparece";
-import { MENSAGEM_DA_RECUSA_DE_ESCRITA, ehRecusaDeEscrita } from "@/lib/auth/recusa-de-escrita-de-admin";
+import {
+  MENSAGEM_DA_RECUSA_DE_ESCRITA,
+  ehRecusaDeEscrita,
+} from "@/lib/auth/recusa-de-escrita-de-admin";
 import type {
   ChaveDeOrcamentoDaInstalacao,
   ComportamentoDaInstalacao,
@@ -79,39 +84,48 @@ export function FormularioDeComportamento({
       const r = await updateComportamento({ ...valores, [campo]: valor });
       if (!r.ok) {
         setValores(anterior);
-        setErro(t(ehRecusaDeEscrita(r.error) ? MENSAGEM_DA_RECUSA_DE_ESCRITA[r.error] : "Não deu para salvar. Tente de novo em instantes."));
+        setErro(
+          t(
+            ehRecusaDeEscrita(r.error)
+              ? MENSAGEM_DA_RECUSA_DE_ESCRITA[r.error]
+              : "Não deu para salvar. Tente de novo em instantes.",
+          ),
+        );
       }
     });
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("O que esta instalação faz")}</CardTitle>
-        <CardDescription>
-          {t(
-            "Cada escolha vale para todas as empresas daqui. Quem cuida do servidor pode declarar um valor no arquivo de ambiente, mas ele só responde até a primeira leitura do banco: a partir daí, manda o que estiver aqui.",
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="orcamento-de-ia" className="text-base">
-              {t("Proteção de gasto de IA")}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Decide o que acontece quando o gasto passa do teto que a empresa escolheu. Não liga a proteção de ninguém: só pode afrouxá-la.",
-              )}
-            </p>
-          </div>
+    <GrupoDeAjustes
+      titulo={t("Regras do atendimento")}
+      descricao={t("Valem para todas as empresas desta instalação.")}
+      rodape={
+        erro ? (
+          <p className="text-error-fg" role="alert">
+            {erro}
+          </p>
+        ) : null
+      }
+    >
+      <LinhaDeAjuste
+        controleLargo
+        id="orcamento_de_ia"
+        rotulo={t("Proteção de gasto de IA")}
+        htmlFor="orcamento-de-ia"
+        descricao={t(
+          "O que acontece quando uma empresa passa do teto de gasto que ela mesma definiu. Empresa sem teto não é afetada.",
+        )}
+        controle={
           <Select
             value={valores.orcamento_de_ia}
             onValueChange={(v) => trocar("orcamento_de_ia", v as ChaveDeOrcamentoDaInstalacao)}
             disabled={pendente}
           >
-            <SelectTrigger id="orcamento-de-ia" className="w-[200px]" aria-label={t("Proteção de gasto de IA")}>
+            <SelectTrigger
+              id="orcamento-de-ia"
+              className="sm:w-64"
+              aria-label={t("Proteção de gasto de IA")}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -120,54 +134,22 @@ export function FormularioDeComportamento({
               <SelectItem value="off">{t("Desligada")}</SelectItem>
             </SelectContent>
           </Select>
-        </div>
+        }
+      />
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="assinatura-do-webhook" className="text-base">
-              {t("Exigir assinatura nas entregas do canal")}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Ligado, toda entrega de webhook precisa vir assinada com o segredo da sessão. Desligado por padrão porque nem todo servidor de canal assina: ligar sem que ele assine corta a entrada de mensagens.",
-              )}
-            </p>
-            {assinatura && (
-              <div className="space-y-1 text-sm" data-testid="assinatura-das-entregas">
-                {assinatura.assinadas === null ? (
-                  <p className="text-muted-foreground">
-                    {t("Nenhuma entrega do WhatsApp na última semana para conferir a assinatura.")}
-                  </p>
-                ) : assinatura.assinadas ? (
-                  <p>
-                    {t("As últimas entregas do WhatsApp chegaram assinadas: sim (última em {momento}).").replace(
-                      MOMENTO,
-                      assinatura.ultimaAssinada ?? "",
-                    )}
-                  </p>
-                ) : (
-                  <>
-                    <p>{t("As últimas entregas do WhatsApp chegaram assinadas: não.")}</p>
-                    {assinatura.ultimaAssinada && (
-                      <p className="text-muted-foreground">
-                        {t("Última assinada: {momento}.").replace(MOMENTO, assinatura.ultimaAssinada)}
-                      </p>
-                    )}
-                  </>
-                )}
-                {assinatura.ultimaSemAssinatura && (
-                  <p className="text-muted-foreground">
-                    {t("Última sem assinatura: {momento}.").replace(MOMENTO, assinatura.ultimaSemAssinatura)}
-                  </p>
-                )}
-                {assinatura.assinadas === true && !valores.exigir_assinatura_no_webhook && (
-                  <p className="font-medium" role="status">
-                    {t("Pode ligar: o WhatsApp já assina.")}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
+      <LinhaDeAjuste
+        id="assinatura_no_webhook"
+        rotulo={t("Exigir assinatura nas entregas do canal")}
+        htmlFor="assinatura-do-webhook"
+        estado={
+          assinatura?.assinadas === false && valores.exigir_assinatura_no_webhook ? (
+            <Badge variant="warning">{t("Mensagens sendo recusadas")}</Badge>
+          ) : null
+        }
+        descricao={t(
+          "Recusa mensagem que chegue sem a assinatura do servidor do WhatsApp. Se o seu servidor não assina, ligar isto corta a entrada de mensagens.",
+        )}
+        controle={
           <Switch
             id="assinatura-do-webhook"
             checked={valores.exigir_assinatura_no_webhook}
@@ -175,51 +157,87 @@ export function FormularioDeComportamento({
             disabled={pendente}
             aria-label={t("Exigir assinatura nas entregas do canal")}
           />
-        </div>
-
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="divulgacao-de-pagamento" className="text-base">
-              {t("Divulgação de pagamento no atendimento")}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Injetar acrescenta o texto de divulgação à primeira mensagem. Vetar bloqueia o envio sem ele e devolve ao modelo a razão, para ele reescrever.",
-              )}
-            </p>
+        }
+      >
+        {assinatura && (
+          <div className="text-sm text-text-muted" data-testid="assinatura-das-entregas">
+            {assinatura.assinadas === null ? (
+              <p>{t("Nenhuma entrega do WhatsApp na última semana para conferir a assinatura.")}</p>
+            ) : assinatura.assinadas ? (
+              <p>
+                {t(
+                  "As últimas entregas do WhatsApp chegaram assinadas: sim (última em {momento}).",
+                ).replace(MOMENTO, assinatura.ultimaAssinada ?? "")}
+              </p>
+            ) : (
+              <>
+                <p>{t("As últimas entregas do WhatsApp chegaram assinadas: não.")}</p>
+                {assinatura.ultimaAssinada && (
+                  <p>
+                    {t("Última assinada: {momento}.").replace(MOMENTO, assinatura.ultimaAssinada)}
+                  </p>
+                )}
+              </>
+            )}
+            {assinatura.ultimaSemAssinatura && (
+              <p>
+                {t("Última sem assinatura: {momento}.").replace(
+                  MOMENTO,
+                  assinatura.ultimaSemAssinatura,
+                )}
+              </p>
+            )}
+            {assinatura.assinadas === true && !valores.exigir_assinatura_no_webhook && (
+              <p className="font-medium text-text" role="status">
+                {t("Pode ligar: o WhatsApp já assina.")}
+              </p>
+            )}
           </div>
+        )}
+      </LinhaDeAjuste>
+
+      <LinhaDeAjuste
+        controleLargo
+        id="divulgacao_de_pagamento"
+        rotulo={t("Divulgação de pagamento no atendimento")}
+        htmlFor="divulgacao-de-pagamento"
+        descricao={t(
+          "O que fazer quando a IA esquece o texto de divulgação na primeira mensagem: o sistema acrescenta o texto, ou segura o envio até a IA reescrever.",
+        )}
+        controle={
           <Select
             value={valores.divulgacao_de_pagamento}
             onValueChange={(v) =>
-              trocar("divulgacao_de_pagamento", v as ComportamentoDaInstalacao["divulgacao_de_pagamento"])
+              trocar(
+                "divulgacao_de_pagamento",
+                v as ComportamentoDaInstalacao["divulgacao_de_pagamento"],
+              )
             }
             disabled={pendente}
           >
             <SelectTrigger
               id="divulgacao-de-pagamento"
-              className="w-[200px]"
+              className="sm:w-64"
               aria-label={t("Divulgação de pagamento no atendimento")}
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="inject">{t("Injetar")}</SelectItem>
-              <SelectItem value="veto">{t("Vetar")}</SelectItem>
+              <SelectItem value="inject">{t("Acrescenta o texto")}</SelectItem>
+              <SelectItem value="veto">{t("Segura o envio")}</SelectItem>
             </SelectContent>
           </Select>
-        </div>
+        }
+      />
 
-        <div className="flex items-start justify-between gap-4 rounded-lg border p-4">
-          <div className="space-y-1">
-            <Label htmlFor="promessa-semantica" className="text-base">
-              {t("Conferência de promessa antes de enviar")}
-            </Label>
-            <p className="text-sm text-muted-foreground">
-              {t(
-                "Ligado, cada envio passa por uma conferência de modelo para não prometer o que a empresa não cumpre. Custa uma chamada de modelo por envio.",
-              )}
-            </p>
-          </div>
+      <LinhaDeAjuste
+        id="promessa_semantica"
+        rotulo={t("Conferência de promessa antes de enviar")}
+        htmlFor="promessa-semantica"
+        descricao={t(
+          "Antes de cada envio, outra IA confere se a resposta promete algo que a empresa não cumpre. Custa uma chamada de IA por mensagem.",
+        )}
+        controle={
           <Switch
             id="promessa-semantica"
             checked={valores.promessa_semantica}
@@ -227,15 +245,9 @@ export function FormularioDeComportamento({
             disabled={pendente}
             aria-label={t("Conferência de promessa antes de enviar")}
           />
-        </div>
-
-        {erro && (
-          <p className="text-sm text-destructive" role="alert">
-            {erro}
-          </p>
-        )}
-      </CardContent>
-    </Card>
+        }
+      />
+    </GrupoDeAjustes>
   );
 }
 
@@ -334,8 +346,10 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Avisos para a equipe",
     descricao:
       "Ligado, o administrador de cada empresa pode escrever um aviso com título e texto, e ele chega como notificação nos aparelhos da equipe que ativaram as notificações. Desligado, ninguém envia avisos; os já enviados ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: por enquanto o aviso é enviado pela API, em /api/v1/avisos.",
-  },  {
+    foraDoMenu:
+      "Não cria porta no menu do CRM: por enquanto o aviso é enviado pela API, em /api/v1/avisos.",
+  },
+  {
     modulo: "conferir_whatsapp",
     id: "modulo-conferir-whatsapp",
     rotulo: "Conferir WhatsApp na prospecção",
@@ -366,7 +380,8 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Status do WhatsApp por integração",
     descricao:
       "Ligado, um sistema conectado ao servidor MCP com token de escrita pode publicar uma imagem no Status de um número conectado por QR Code. A imagem sai de verdade e some em 24 horas. Numa lista de contatos, quem pediu para não ser incomodado fica de fora. Para todos os contatos, a conexão precisa guardar o histórico, e quem vê é decidido pelo WhatsApp, inclusive quem pediu para não ser incomodado. Desligado, a ferramenta some.",
-    foraDoMenu: "Não cria porta no menu do CRM: a publicação é uma ferramenta do servidor MCP, sem tela própria.",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: a publicação é uma ferramenta do servidor MCP, sem tela própria.",
   },
   {
     modulo: "painel_atendimento",
@@ -381,15 +396,15 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Reservas de lugar",
     descricao:
       "Ligado, cada empresa pode cadastrar na agenda um lugar, como sala, mesa, camarote ou quadra, com capacidade em pessoas, e a reserva passa a escolher o lugar e dizer quantas pessoas vêm. Desligado, ninguém cria lugar novo; os lugares e as reservas que já existem ficam guardados, e reservar em lugar que já existe continua valendo — o serviço com lugar exige lugar na reserva.",
-    foraDoMenu: "Não cria porta no menu do CRM: o lugar é cadastrado na configuração do serviço, na Agenda, e escolhido ao reservar.",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: o lugar é cadastrado na configuração do serviço, na Agenda, e escolhido ao reservar.",
   },
   {
     modulo: "link_de_pagamento",
     id: "modulo-link-de-pagamento",
     rotulo: "Link de pagamento na conversa",
     descricao:
-      "Ligado, a atendente registra numa conversa o valor a cobrar e recebe um endereço de aviso, que ela cola como URL do Webhook ao criar o link de pagamento na InfinitePay. Quando o cliente paga, o aviso marca o recebimento como pago e leva o negócio para a etapa de ganho, se o valor bater com o registrado. Desligado, ninguém registra recebimento e os avisos são recusados; os recebimentos já registrados ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: por enquanto o recebimento é registrado pela API, em /api/v1/conversations/[id]/pagamentos.",
+      "Ligado, cada empresa conecta a própria conta de recebimento e a equipe cobra o cliente dentro da conversa, por link e Pix. Quando ele paga, o sistema confere no meio de pagamento, marca a cobrança como paga e pode levar o negócio para a etapa de ganho. Desligado, ninguém cobra pela conversa e os avisos de pagamento são recusados; o que já foi registrado fica guardado.",
   },
   {
     modulo: "canal_bot",
@@ -406,7 +421,8 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Chat no site",
     descricao:
       "Ligado, cada empresa ganha o chat para colocar na página do próprio site, e as conversas que começam nele chegam ao Inbox. Desligado, o chat não recebe conversas novas; as que já chegaram ficam guardadas.",
-    foraDoMenu: "Não cria porta no menu do CRM: a configuração do chat ainda não tem tela.",
+    foraDoMenu: "Não cria porta no menu do CRM: ele libera uma aba em",
+    painelEm: "/app/connections",
   },
   {
     modulo: "campanha_por_email",
@@ -414,7 +430,8 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Campanha por e-mail (em construção)",
     descricao:
       "Este interruptor ainda não pode ser ligado: a campanha por e-mail guarda o assunto, o corpo e o público, mas esta versão não envia o e-mail nem tem o descadastro e a lista de quem pediu para não receber. Se ele já estiver ligado, dá para desligar: a opção E-mail some da nova campanha e as campanhas já criadas ficam guardadas.",
-    foraDoMenu: "Não cria porta no menu do CRM: a opção E-mail aparece dentro de Campanhas, ao criar uma nova.",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: a opção E-mail aparece dentro de Campanhas, ao criar uma nova.",
   },
   {
     modulo: "revisao_por_km",
@@ -422,7 +439,8 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Revisão por quilometragem",
     descricao:
       "Ligado, o funil que declarar a régua de revisão por quilometragem passa a calcular a data prevista da próxima revisão quando o km do negócio é informado, pelo card, pela API, pelo MCP ou pela resposta do roteiro, e grava essa data no campo de data que o funil escolheu. Desligado, o km continua sendo gravado e nenhuma data é calculada; as datas já gravadas ficam como estão.",
-    foraDoMenu: "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: a régua é declarada por funil, em pipelines.settings.revisao_por_km, e ainda não há tela para declará-la.",
   },
   {
     modulo: "faturacao_do_negocio",
@@ -430,15 +448,17 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Faturamento do negócio",
     descricao:
       "Ligado, o negócio ganha a opção Faturar a: o próprio contato ou uma empresa, com razão social, número fiscal e endereço fiscal separado do de entrega. Desligado, a seção some da tela e a API recusa campos de faturamento; os dados já gravados ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: a seção aparece no diálogo do negócio e no dossiê, e a API aceita os campos de faturamento.",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: a seção aparece no diálogo do negócio e no dossiê, e a API aceita os campos de faturamento.",
   },
   {
     modulo: "menu_de_atendimento",
     id: "modulo-menu-de-atendimento",
     rotulo: "Menu de atendimento sem IA",
     descricao:
-      "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.",
-    foraDoMenu: "Não cria porta no menu do CRM: o menu de atendimento é escrito em settings.menu_de_atendimento e ainda não tem tela de edição.",
+      "Ligado, a primeira mensagem de uma conversa sem dono recebe um menu com opções numeradas, escrito pela empresa, e o cliente escolhe por número: a conversa vai para a fila, para uma pessoa ou para um agente de IA, ou recebe um arquivo que já existe. Enquanto o menu espera a escolha, nenhuma resposta é gerada por IA — não há token gasto. Desligado, a entrada continua sendo da IA ou de quem atende, como hoje. A empresa ainda precisa ligar o menu em settings.menu_de_atendimento.ativa.",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: o menu de atendimento é escrito em settings.menu_de_atendimento e ainda não tem tela de edição.",
   },
   {
     modulo: "agencias",
@@ -446,7 +466,8 @@ export const MODULOS_NA_TELA: ReadonlyArray<{
     rotulo: "Agências administram clientes",
     descricao:
       "Ligado, a empresa que você habilitar como agência, no painel dela em Empresas, cria as empresas dos clientes dela e entra nelas para administrar, por até uma hora de cada vez e sempre com o nome da agência na auditoria. Só quem é administrador da agência entra, e só nas empresas que a própria agência criou. Desligado, ninguém entra pela agência, as telas somem e as sessões abertas param na hora; as empresas criadas e os vínculos ficam guardados.",
-    foraDoMenu: "Não cria porta no menu do CRM: a empresa habilitada como agência ganha a tela Organizações clientes, em",
+    foraDoMenu:
+      "Não cria porta no menu do CRM: a empresa habilitada como agência ganha a tela Organizações clientes, em",
     painelEm: "/app/settings/organizacoes",
   },
   {
@@ -519,12 +540,12 @@ function OndeAparece({
     if (!foraDoMenu) return null;
     const painel = painelEm ? caminhoDaPorta(painelEm) : null;
     return (
-      <p className="text-sm text-muted-foreground wrap-anywhere">
+      <p className="text-sm wrap-anywhere text-text-muted">
         {foraDoMenu}
         {painel ? (
           <>
             {" "}
-            <span className="font-medium text-foreground">
+            <span className="font-medium text-text">
               {t(painel.grupo)} › {painel.hub ? <>{t(painel.hub)} › </> : null}
               {t(painel.label)}
             </span>
@@ -536,12 +557,12 @@ function OndeAparece({
   }
 
   return (
-    <p className="text-sm text-muted-foreground wrap-anywhere">
+    <p className="text-sm wrap-anywhere text-text-muted">
       {t(ligado ? "Aparece no menu em:" : "Ao ligar, aparece no menu em:")}{" "}
       {portas.map((porta, i) => (
         <span key={porta.href}>
           {i > 0 && ", "}
-          <span className="font-medium text-foreground">
+          <span className="font-medium text-text">
             {/*
               O PASSO DO HUB aparece quando a porta não sobe ao menu lateral — e ele é o conserto
               do relato "liguei e não aparece no CRM": sem ele o texto dizia "CRM › Empresas" e
@@ -551,7 +572,14 @@ function OndeAparece({
               forma que a catraca do espanhol resolve. Um array de passos com `t(passo)` seria
               reprovado como "parâmetro livre".
             */}
-            {t(porta.grupo)} › {porta.hub ? <>{t(porta.hub)} › </> : null}
+            {/* Portas vizinhas dividem o caminho: ele aparece uma vez, na primeira. */}
+            {i > 0 &&
+            portas[i - 1]!.grupo === porta.grupo &&
+            portas[i - 1]!.hub === porta.hub ? null : (
+              <>
+                {t(porta.grupo)} › {porta.hub ? <>{t(porta.hub)} › </> : null}
+              </>
+            )}
             {t(porta.label)}
           </span>
         </span>
@@ -564,17 +592,39 @@ export function FormularioDeModulos({
   ligados,
   escondidos,
   suspensasPorCobranca,
+  resumos = {},
 }: {
   ligados: readonly ModuloOpcional[];
   /** Módulos que ainda não se ligam nesta versão e estão desligados: ficam sem interruptor. */
   escondidos: readonly ModuloOpcional[];
   /** Spec da cobrança §7(h): quantas o desligar libera. `null` = a contagem falhou. */
   suspensasPorCobranca: number | null;
+  /**
+   * A linha curta de cada módulo, já traduzida: é o `oQueFaz` do catálogo de
+   * recursos, o mesmo que a empresa lê. Vem da página para o catálogo inteiro
+   * não ir ao navegador. Sem ela, vale a descrição completa.
+   */
+  resumos?: Partial<Record<ModuloOpcional, string>>;
 }) {
   const t = useT();
   const [estado, setEstado] = useState<ReadonlySet<ModuloOpcional>>(new Set(ligados));
   const [erro, setErro] = useState<string | null>(null);
   const [pendente, startTransition] = useTransition();
+  const [busca, setBusca] = useState("");
+  const [situacao, setSituacao] = useState<"ligados" | "desligados" | undefined>(undefined);
+
+  const semAcento = (texto: string) =>
+    texto
+      .normalize("NFD")
+      .replace(/\p{Diacritic}/gu, "")
+      .toLowerCase();
+  const procurado = semAcento(busca.trim());
+  const oferecidos = MODULOS_NA_TELA.filter((m) => !escondidos.includes(m.modulo));
+  const visiveis = oferecidos.filter(
+    (m) =>
+      (situacao === undefined || estado.has(m.modulo) === (situacao === "ligados")) &&
+      (procurado === "" || semAcento(`${t(m.rotulo)} ${t(m.descricao)}`).includes(procurado)),
+  );
 
   function trocar(modulo: ModuloPorFlag, valor: boolean) {
     setErro(null);
@@ -604,61 +654,101 @@ export function FormularioDeModulos({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t("Módulos opcionais")}</CardTitle>
-        <CardDescription>
-          {t(
-            "Recursos que a maioria das instalações não usa. Desligados, eles não aparecem para nenhuma empresa daqui.",
-          )}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {MODULOS_NA_TELA.filter((m) => !escondidos.includes(m.modulo)).map((m) => (
-          <div key={m.modulo} className="flex items-start justify-between gap-4 rounded-lg border p-4">
-            {/* `min-w-0`: sem ele a coluna de texto não encolhe abaixo da palavra
-                mais longa (um caminho de API não quebra) e empurra o interruptor
-                para fora do cartão no celular. */}
-            <div className="min-w-0 space-y-1">
-              <Label htmlFor={m.id} className="text-base">
-                {t(m.rotulo)}
-              </Label>
-              <p className="text-sm text-muted-foreground">{t(m.descricao)}</p>
-              <OndeAparece
-                modulo={m.modulo}
-                ligado={estado.has(m.modulo)}
-                /* Traduzido AQUI, e não dentro de `OndeAparece`: a catraca do
-                   espanhol recusa `t()` sobre parâmetro de função (seria dado de
-                   runtime, que não está em dicionário nenhum) e aceita
-                   `t(m.campo)` sobre a linha do módulo — a mesma forma de
-                   `t(m.descricao)`, logo acima. O componente recebe texto pronto. */
-                foraDoMenu={m.foraDoMenu ? t(m.foraDoMenu) : undefined}
-                painelEm={m.painelEm}
-              />
-              {m.modulo === "cobranca" && estado.has("cobranca") && suspensasPorCobranca !== 0 && (
-                <p className="text-sm text-warning-fg">
-                  {suspensasPorCobranca === null
-                    ? t("Não deu para contar as empresas suspensas por falta de pagamento. Desligar libera todas.")
-                    : `${t("Empresas suspensas por falta de pagamento que serão liberadas ao desligar:")} ${suspensasPorCobranca}`}
-                </p>
-              )}
-            </div>
-            <Switch
-              id={m.id}
-              checked={estado.has(m.modulo)}
-              onCheckedChange={(valor) => trocar(m.modulo, valor)}
-              disabled={pendente}
-              aria-label={t(m.rotulo)}
-            />
-          </div>
-        ))}
+    <div className="space-y-4">
+      <BarraDeFiltros
+        onLimpar={
+          (busca !== "" || situacao !== undefined) &&
+          (() => {
+            setBusca("");
+            setSituacao(undefined);
+          })
+        }
+      >
+        <Input
+          type="search"
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+          placeholder={t("Buscar módulo")}
+          aria-label={t("Buscar módulo")}
+          className="sm:w-72"
+        />
+        <FiltroDeLista
+          rotulo={t("Filtrar por situação")}
+          todos={t("Todos os módulos")}
+          valor={situacao}
+          opcoes={[
+            { valor: "ligados", rotulo: t("Ligados") },
+            { valor: "desligados", rotulo: t("Desligados") },
+          ]}
+          onTrocar={setSituacao}
+        />
+        <p className="text-sm text-text-muted sm:ml-auto" aria-live="polite">
+          {t("{ligados} de {total} ligados")
+            .replace("{ligados}", String(oferecidos.filter((m) => estado.has(m.modulo)).length))
+            .replace("{total}", String(oferecidos.length))}
+        </p>
+      </BarraDeFiltros>
 
-        {erro && (
-          <p className="text-sm text-destructive" role="alert">
-            {erro}
+      {erro && (
+        <p className="text-sm text-error-fg" role="alert">
+          {erro}
+        </p>
+      )}
+
+      <GrupoDeAjustes>
+        {visiveis.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-text-muted">
+            {t("Nenhum módulo com esse filtro.")}
           </p>
-        )}
-      </CardContent>
-    </Card>
+        ) : null}
+        {visiveis.map((m) => (
+          <LinhaDeAjuste
+            key={m.modulo}
+            id={m.modulo}
+            rotulo={t(m.rotulo)}
+            htmlFor={m.id}
+            descricao={resumos[m.modulo] ?? t(m.descricao)}
+            controle={
+              <Switch
+                id={m.id}
+                checked={estado.has(m.modulo)}
+                onCheckedChange={(valor) => trocar(m.modulo, valor)}
+                disabled={pendente}
+                aria-label={t(m.rotulo)}
+              />
+            }
+          >
+            <OndeAparece
+              modulo={m.modulo}
+              ligado={estado.has(m.modulo)}
+              /* Traduzido AQUI, e não dentro de `OndeAparece`: a catraca do
+                 espanhol recusa `t()` sobre parâmetro de função (seria dado de
+                 runtime, que não está em dicionário nenhum) e aceita
+                 `t(m.campo)` sobre a linha do módulo — a mesma forma de
+                 `t(m.descricao)`, logo acima. O componente recebe texto pronto. */
+              foraDoMenu={m.foraDoMenu ? t(m.foraDoMenu) : undefined}
+              painelEm={m.painelEm}
+            />
+            {resumos[m.modulo] ? (
+              <details className="text-sm text-text-muted">
+                <summary className="w-fit cursor-pointer rounded-sm text-accent hover:underline">
+                  {t("O que muda ao ligar e desligar")}
+                </summary>
+                <p className="max-w-3xl pt-1">{t(m.descricao)}</p>
+              </details>
+            ) : null}
+            {m.modulo === "cobranca" && estado.has("cobranca") && suspensasPorCobranca !== 0 && (
+              <p className="text-sm text-warning-fg">
+                {suspensasPorCobranca === null
+                  ? t(
+                      "Não deu para contar as empresas suspensas por falta de pagamento. Desligar libera todas.",
+                    )
+                  : `${t("Empresas suspensas por falta de pagamento que serão liberadas ao desligar:")} ${suspensasPorCobranca}`}
+              </p>
+            )}
+          </LinhaDeAjuste>
+        ))}
+      </GrupoDeAjustes>
+    </div>
   );
 }

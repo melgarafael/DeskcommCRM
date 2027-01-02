@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ActivityTab } from "@/app/app/webhooks/_components/ActivityTab";
 import type { AutomationRuleRunRow } from "@/hooks/webhooks/useAutomationRules";
+import { resultadoParaRecibo } from "@/lib/automation/resultado-para-recibo";
 
 /**
  * A PROVA DE TELA DA #1090 — o que quem opera a automação lê na aba Atividade.
@@ -97,6 +98,17 @@ describe("aba Atividade: o motivo de parada chega em português, com o detalhe t
     expect(tela).not.toMatch(CODIGO_CRU);
   });
 
+  // #7581: a tarefa pulada aparecia como «Falhou» com uma frase que não dizia o que faltava.
+  it.each([
+    ["tarefa_sem_negocio", "este evento não trouxe nenhum negócio"],
+    ["contato_sem_carteira", "este contato não tem um"],
+  ])("a tarefa pulada por %s diz o que faltou, sem o código", (reason, frase) => {
+    const tela = telaDaAba(corrida([resultadoParaRecibo({ type: "create_task", status: "skipped", detail: { reason } })]));
+    expect(tela).toContain("A tarefa não foi criada");
+    expect(tela).toContain(frase);
+    expect(tela).not.toContain(reason);
+  });
+
   it("o detalhe do erro aparece ROTULADO e DEPOIS da frase", () => {
     const tela = telaDaAba(
       corrida([
@@ -135,6 +147,20 @@ describe("aba Atividade: o motivo de parada chega em português, com o detalhe t
 
     expect(tela).toContain("Esta ação não tem nenhuma etiqueta escolhida");
     expect(tela).not.toMatch(CODIGO_CRU);
+  });
+
+  it.each([
+    ["call_webhook", true],
+    ["add_tag", false],
+  ])("'a IA decide' que escolheu %s e falhou: botão Reenviar = %s", (acao_alvo, temBotao) => {
+    const tela = telaDaAba(
+      corrida([
+        { type: "ai_decide", status: "failed", error: "segredo_ilegivel", detail: { escolha: "avisar", acao_alvo } },
+      ]),
+    );
+
+    expect(tela).toContain("O segredo de assinatura deste webhook não pôde ser aberto");
+    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Reenviar"))).toBe(temBotao);
   });
 
   it("a ação que deu certo não ganha linha técnica", () => {

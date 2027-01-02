@@ -35,6 +35,7 @@ import { EscolhaQuandoHaCompromisso } from "@/components/agenda/EscolhaQuandoHaC
 import { camposDeDataDoNegocio, camposDoFunil } from "@/lib/leads/campos-do-funil";
 import { motivosDoFunil, opcoesDeMotivoDePerda } from "@/lib/leads/motivos-de-perda-do-funil";
 import { rotuloDoMotivoDePerda } from "@/lib/schemas/leads";
+import { gatilhoSemNegocio } from "@/lib/schemas/webhooks";
 import { apiClient } from "@/lib/api/client";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import {
@@ -204,6 +205,19 @@ export type ActionItem =
   // #5932 — a DM para quem comentou. Só o texto é configuração: a conta e o
   // comentário saem do evento/linha, conferidos pelo executor.
   | { type: "reply_private_comment"; config: { template: string } };
+
+/**
+ * Ação recém-montada num gatilho sem negócio: "Dono do negócio" não teria a quem
+ * entregar, e o sugerido passa a ser o dono da carteira do contato (#7581). Só
+ * para ação nova: a de regra salva não muda sozinha, e o formulário avisa.
+ */
+export function acaoNovaParaOGatilho<T extends { type: string; config?: unknown }>(acao: T, gatilho: string): T {
+  const config = acao.config as Record<string, unknown> | undefined;
+  if (acao.type !== "create_task" || config?.atribuir_a !== "dono_do_lead" || !gatilhoSemNegocio(gatilho)) {
+    return acao;
+  }
+  return { ...acao, config: { ...config, atribuir_a: "dono_da_carteira" } };
+}
 
 export function defaultActionConfig(type: ActionItem["type"]): ActionItem {
   switch (type) {
@@ -1352,20 +1366,25 @@ function ModoDoAtribuir({ modo, onChange }: { modo: ModoDaAtribuicao; onChange: 
  * Atribuição nominal (`dono_do_lead`) é o padrão e continua sendo a opção que o
  * operador mantém quando o dono do negócio muda; quem quiser fixar uma pessoa
  * escolhe na lista dos atendentes ativos (mesma lista do `assign_owner`).
+ *
+ * Em gatilho sem negócio essa opção some. A regra salva com ela continua a
+ * mostrá-la, com o aviso, porque esconder a escolha gravada mentiria (#7581).
  */
 function CreateTaskForm({
   config,
   onChange,
+  triggerEvent,
 }: FormProps<{
   titulo: string;
   vence_em_dias: number;
   atribuir_a: "dono_do_lead" | "dono_da_carteira" | { usuario_id: string };
   prioridade: string;
   anexar_a_pendente?: boolean;
-}>) {
+}> & { triggerEvent?: string }) {
   const t = useT();
   const { data: members } = useAssignableMembers(true);
   const atribuido = typeof config.atribuir_a === "object" ? config.atribuir_a.usuario_id : config.atribuir_a;
+  const semNegocio = gatilhoSemNegocio(triggerEvent);
   return (
     <div className="grid gap-2 sm:grid-cols-2">
       <div className="space-y-1 sm:col-span-2">
@@ -1415,7 +1434,9 @@ function CreateTaskForm({
             <SelectValue placeholder={t("Dono do negócio")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="dono_do_lead">{t("Dono do negócio")}</SelectItem>
+            {!semNegocio || atribuido === "dono_do_lead" ? (
+              <SelectItem value="dono_do_lead">{t("Dono do negócio")}</SelectItem>
+            ) : null}
             <SelectItem value="dono_da_carteira">{t("Dono da carteira do contato")}</SelectItem>
             {(members ?? []).map((m) => (
               <SelectItem key={m.user_id} value={m.user_id}>
@@ -1424,6 +1445,11 @@ function CreateTaskForm({
             ))}
           </SelectContent>
         </Select>
+        {semNegocio && atribuido === "dono_do_lead" ? (
+          <p role="alert" className="text-xs text-destructive">
+            {t("Este gatilho não traz um negócio, então a tarefa não seria criada. Escolha o dono da carteira do contato ou uma pessoa da equipe.")}
+          </p>
+        ) : null}
       </div>
       {/* #5357 — ligar só com `true`; desligar remove a chave para a regra
           antiga ficar byte a byte igual à de antes desta opção. */}
@@ -2094,7 +2120,7 @@ export function ActionConfigForm({
 }: {
   action: ActionItem;
   onChange: (next: ActionItem) => void;
-  /** O gatilho da regra em edição, só para o recorte da resposta privada (#5932). */
+  /** O gatilho da regra em edição: recorta a resposta privada (#5932) e o responsável da tarefa (#7581). */
   triggerEvent?: string;
 }) {
   switch (action.type) {
@@ -2167,6 +2193,7 @@ export function ActionConfigForm({
         <CreateTaskForm
           config={action.config}
           onChange={(config) => onChange({ type: action.type, config })}
+          triggerEvent={triggerEvent}
         />
       );
     case "apply_task_plan":

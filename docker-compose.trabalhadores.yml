@@ -1,0 +1,409 @@
+# Trabalhadores de IA (peça opcional). Só entra na conta quando TRABALHADORES_PROGRAMAS está preenchido no .env, e
+# quem o preenche é o comando `trabalhadores.sh ligar`. Sem isso, nada daqui existe para o Docker.
+#
+# Para cada programa são dois contêineres. O PORTEIRO tem o segredo e fala com o CRM e com o fornecedor da IA; o
+# TRABALHADOR roda o programa de terceiros e só enxerga o porteiro: rede interna, sem rota para fora, sem DNS
+# externo, sem alcançar o servidor, o banco ou o outro programa.
+#
+# E o par existe duas vezes: um trabalha com a CONTA da pessoa, o outro (`-chave`) com a chave de API do CRM. O
+# segundo não monta o login, e o porteiro dele não tem saída para a internet: a chave e o fornecedor ficam no CRM.
+# Trabalham um por vez, porque é o CRM que entrega uma execução de cada vez.
+#
+# Os blocos são escritos por extenso de propósito: âncora de YAML esconderia de quem revisa (e dos testes que leem
+# este arquivo) qual serviço perdeu qual trava.
+services:
+  app:
+    networks:
+      - trabalhadores-app
+
+  porteiro-claude:
+    profiles: ["trabalhadores-claude"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/porteiro.py"]
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 256
+    stop_grace_period: 15s # o que ele leva para devolver a execução ao CRM antes de sair
+    tmpfs:
+      - /tmp:uid=1001,gid=1001,mode=700,size=16m
+    environment:
+      MODALIDADE: conta
+      PROGRAMA: claude_code
+      APP_URL: http://app:3000
+      TRABALHADORES_SECRET: ${TRABALHADORES_SECRET:-}
+    networks:
+      - trabalhadores-claude
+      - trabalhadores-app
+      - trabalhadores-saida
+    healthcheck: # olha a porta sem abrir conexão, para não sujar o registro
+      test: ["CMD-SHELL", "grep -q ':1F90 .* 0A ' /proc/net/tcp && grep -q ':1F91 .* 0A ' /proc/net/tcp"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  porteiro-claude-chave:
+    profiles: ["trabalhadores-claude"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/porteiro.py"]
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 256
+    stop_grace_period: 15s
+    tmpfs:
+      - /tmp:uid=1001,gid=1001,mode=700,size=16m
+    environment:
+      MODALIDADE: chave
+      PROGRAMA: claude_code
+      APP_URL: http://app:3000
+      TRABALHADORES_SECRET: ${TRABALHADORES_SECRET:-}
+    networks:
+      - trabalhadores-claude-chave
+      - trabalhadores-app
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ':1F90 .* 0A ' /proc/net/tcp && grep -q ':1F91 .* 0A ' /proc/net/tcp"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  trabalhador-claude:
+    profiles: ["trabalhadores-claude"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/iniciar.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    cpus: ${TRABALHADORES_CPUS:-0}
+    oom_score_adj: 1000 # se a memória do servidor acabar, é ele que cai, não o CRM
+    stop_grace_period: 20s
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=700,size=256m
+      - /home/trabalhador:uid=1000,gid=1000,mode=700,size=256m
+    environment:
+      MODALIDADE: conta
+      PROGRAMA: claude_code
+      PORTEIRO: porteiro-claude
+      HOME: /home/trabalhador
+    networks:
+      - trabalhadores-claude
+    volumes:
+      - trabalhadores-login-claude:/login
+      - trabalhadores-programas:/programas:ro
+    logging:
+      driver: none # o que aparece ao entrar na conta não fica gravado no servidor
+    restart: unless-stopped
+
+  trabalhador-claude-chave:
+    profiles: ["trabalhadores-claude"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/iniciar.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    cpus: ${TRABALHADORES_CPUS:-0}
+    oom_score_adj: 1000
+    stop_grace_period: 20s
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=700,size=256m
+      - /home/trabalhador:uid=1000,gid=1000,mode=700,size=256m
+    environment:
+      MODALIDADE: chave
+      PROGRAMA: claude_code
+      PORTEIRO: porteiro-claude-chave
+      HOME: /home/trabalhador
+    networks:
+      - trabalhadores-claude-chave
+    volumes:
+      - trabalhadores-programas:/programas:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  porteiro-codex:
+    profiles: ["trabalhadores-codex"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/porteiro.py"]
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 256
+    stop_grace_period: 15s
+    tmpfs:
+      - /tmp:uid=1001,gid=1001,mode=700,size=16m
+    environment:
+      MODALIDADE: conta
+      PROGRAMA: codex
+      APP_URL: http://app:3000
+      TRABALHADORES_SECRET: ${TRABALHADORES_SECRET:-}
+    networks:
+      - trabalhadores-codex
+      - trabalhadores-app
+      - trabalhadores-saida
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ':1F90 .* 0A ' /proc/net/tcp && grep -q ':1F91 .* 0A ' /proc/net/tcp"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  porteiro-codex-chave:
+    profiles: ["trabalhadores-codex"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/porteiro.py"]
+    user: "1001:1001"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 256
+    stop_grace_period: 15s
+    tmpfs:
+      - /tmp:uid=1001,gid=1001,mode=700,size=16m
+    environment:
+      MODALIDADE: chave
+      PROGRAMA: codex
+      APP_URL: http://app:3000
+      TRABALHADORES_SECRET: ${TRABALHADORES_SECRET:-}
+    networks:
+      - trabalhadores-codex-chave
+      - trabalhadores-app
+    healthcheck:
+      test: ["CMD-SHELL", "grep -q ':1F90 .* 0A ' /proc/net/tcp && grep -q ':1F91 .* 0A ' /proc/net/tcp"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  trabalhador-codex:
+    profiles: ["trabalhadores-codex"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/iniciar.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    cpus: ${TRABALHADORES_CPUS:-0}
+    oom_score_adj: 1000
+    stop_grace_period: 20s
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=700,size=256m
+      - /home/trabalhador:uid=1000,gid=1000,mode=700,size=256m
+    environment:
+      MODALIDADE: conta
+      PROGRAMA: codex
+      PORTEIRO: porteiro-codex
+      HOME: /home/trabalhador
+    networks:
+      - trabalhadores-codex
+    volumes:
+      - trabalhadores-login-codex:/login
+      - trabalhadores-programas:/programas:ro
+    logging:
+      driver: none
+    restart: unless-stopped
+
+  trabalhador-codex-chave:
+    profiles: ["trabalhadores-codex"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    command: ["python3", "/opt/trabalhadores/iniciar.py"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    cpus: ${TRABALHADORES_CPUS:-0}
+    oom_score_adj: 1000
+    stop_grace_period: 20s
+    tmpfs:
+      - /tmp:uid=1000,gid=1000,mode=700,size=256m
+      - /home/trabalhador:uid=1000,gid=1000,mode=700,size=256m
+    environment:
+      MODALIDADE: chave
+      PROGRAMA: codex
+      PORTEIRO: porteiro-codex-chave
+      HOME: /home/trabalhador
+    networks:
+      - trabalhadores-codex-chave
+    volumes:
+      - trabalhadores-programas:/programas:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  # Traz os programas da origem oficial e sai. É o único que escreve em /programas, e não vê conta nem CRM.
+  trabalhadores-baixar:
+    profiles: ["trabalhadores-baixar"]
+    image: ${TRABALHADORES_IMAGE:-ghcr.io/melgarafael/deskcomm-trabalhadores:stable}
+    pull_policy: ${TRABALHADORES_PULL_POLICY:-always}
+    build:
+      context: .
+      dockerfile: docker/trabalhadores/Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-dev}
+    entrypoint: ["python3", "/opt/trabalhadores/baixar.py"]
+    user: "1002:1002"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    memswap_limit: 512m
+    pids_limit: 64
+    networks:
+      - trabalhadores-saida
+    volumes:
+      - trabalhadores-programas:/programas
+    restart: "no"
+
+networks:
+  # O CRM e os porteiros, e mais ninguém. A `internal` do CRM fica de fora: nela moram banco e fila.
+  trabalhadores-app:
+    internal: true
+  # Uma por par: um não alcança o porteiro nem o contêiner do outro. O modo `isolated` tira também o endereço
+  # do próprio servidor, que numa rede interna comum continua alcançável (Docker 28 ou mais novo).
+  trabalhadores-claude:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  trabalhadores-claude-chave:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  trabalhadores-codex:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  trabalhadores-codex-chave:
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  trabalhadores-saida:
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"
+
+volumes:
+  trabalhadores-login-claude:
+  trabalhadores-login-codex:
+  trabalhadores-programas:

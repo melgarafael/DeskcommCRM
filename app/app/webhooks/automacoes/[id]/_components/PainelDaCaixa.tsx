@@ -615,6 +615,7 @@ export function PainelDaAcao({
         <CapacidadesDoSeletor.Provider value={capacidadesLigadas}>
           <ActionConfigForm
             action={acao as unknown as ActionItem}
+            triggerEvent={evento || undefined}
             onChange={(next) => onAcao(next as unknown as AcaoDaRegra)}
           />
         </CapacidadesDoSeletor.Provider>

@@ -213,11 +213,11 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (csv.erro !== undefined) {
     return fail("validation_failed", t(csv.erro), 422, { requestId });
   }
-  const rows = csv.linhas.map(({ cells }) => cells);
+  const rows = csv.linhas;
   if (rows.length < 2) {
     return fail("validation_failed", t("CSV vazio ou sem linhas de dados."), 422, { requestId });
   }
-  const header = rows[0]!;
+  const header = rows[0]!.cells;
   const mapeado = mapHeader(header, t, doc);
   if (mapeado.motivo !== null) {
     return fail("validation_failed", `${t("Cabeçalho inválido:")} ${mapeado.motivo}.`, 422, {
@@ -240,9 +240,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const candidatos: Array<{ linha: number; contato: Record<string, unknown> }> = [];
   const errors: LinhaErro[] = [];
 
-  for (let i = 0; i < dataRows.length; i++) {
-    const linha = i + 2; // 1-based contando o cabeçalho — bate com o editor de planilhas.
-    const { contato, motivo } = mapLinha(dataRows[i]!, indices, t, doc, perfil.telefoneExemplo);
+  // `rowNumber` nasce antes de a linha em branco sair: é o número que a pessoa vê no arquivo.
+  for (const { cells, rowNumber: linha } of dataRows) {
+    const { contato, motivo } = mapLinha(cells, indices, t, doc, perfil.telefoneExemplo);
     if (motivo !== null) {
       errors.push({ linha, motivo });
       continue;

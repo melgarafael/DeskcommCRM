@@ -696,7 +696,8 @@ export function applyPreviewPolicy(
               // grava: o retorno abaixo continua o de proposta, sem executar a tool.
               if (name === 'open_human_case' && openHumanCaseInputSchema.safeParse(args).success)
                 casoHumanoSimuladoNesteTurno = true;
-              p.result.proposals.push({ tool: name, arguments: args });
+              // O CPF não fica guardado no rascunho: a pessoa o digita no diálogo Cobrar.
+              p.result.proposals.push({ tool: name, arguments: name === 'crm_solicitar_pagamento' ? { ...(args as object), documento: undefined } : args });
               return {
                 ok: true,
                 status: 'proposal_only',

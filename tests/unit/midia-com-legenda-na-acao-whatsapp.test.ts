@@ -35,6 +35,7 @@ const espacarEnvio = vi.fn();
 const serviceForAutomation = vi.fn();
 const assertAgendaEffectSupabase = vi.fn();
 const reportarEnvio = vi.fn();
+const avisarEnvioQueFalhou = vi.fn();
 
 vi.mock("@/app/api/v1/messages/_handler", () => ({
   sendMessageHandler: (...args: unknown[]) => sendMessageHandler(...args),
@@ -51,11 +52,13 @@ vi.mock("@/lib/agenda/efeito", () => ({
 }));
 vi.mock("@/lib/automation/desfecho-do-envio", () => ({
   reportarEnvio: (...args: unknown[]) => reportarEnvio(...args),
+  avisarEnvioQueFalhou: (...args: unknown[]) => avisarEnvioQueFalhou(...args),
 }));
 vi.mock("@/lib/agent-engine/db/request-pool", () => ({ getRequestPool: () => ({}) }));
 
 import { getAction } from "@/lib/automation/actions";
 import "@/lib/automation/actions/send-whatsapp";
+import { resultadoParaRecibo } from "@/lib/automation/resultado-para-recibo";
 
 const ORG = "11111111-1111-4111-8111-111111111111";
 const CANAL = "22222222-2222-4222-8222-222222222222";
@@ -134,21 +137,44 @@ beforeEach(() => {
   }));
 });
 
-describe("send_whatsapp_message — SEM mídia (contrato de antes, intacto)", () => {
-  it("manda texto puro e não consulta a janela de 24 h", async () => {
-    // Anti-vacuidade: o caminho de texto é o que já existia e o que a maioria das
-    // regras de produção usa. Se ele passasse a exigir a régua da mídia, toda regra
-    // de texto passaria a ler duas tabelas a mais por disparo — e uma leitura que
-    // falha barraria um envio que sempre saiu.
-    const r = await executar(
-      { channel_session_id: CANAL, template: "Oi, {{primeiro_nome}}!" },
-      bancoFalso({ provider: "meta_cloud", ultimoInbound: null }),
-    );
+describe("send_whatsapp_message — SEM mídia", () => {
+  const config = { channel_session_id: CANAL, template: "Oi, {{primeiro_nome}}!" };
+  const horasAtras = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+
+  it.each([
+    ["canal oficial com a janela aberta", "meta_cloud", horasAtras(1)],
+    ["canal por QR, cliente que nunca escreveu", "waha", null],
+  ])("%s: manda texto puro", async (_caso, provider, ultimoInbound) => {
+    const r = await executar(config, bancoFalso({ provider, ultimoInbound }));
 
     expect(r.status).toBe("success");
     expect(envio()).toMatchObject({ conversation_id: CONVERSA, type: "text" });
     expect(envio().media_url).toBeUndefined();
     expect(envio().media_mime).toBeUndefined();
+  });
+
+  // #7583: o texto puro passava sem conferir a janela, a Meta aceitava e recusava
+  // a entrega depois, e a Atividade já dizia "Sucesso".
+  it.each([
+    ["há 30 h sem escrever", horasAtras(30)],
+    ["que nunca escreveu", null],
+  ])("canal oficial, cliente %s: falha com o motivo e avisa a Central", async (_caso, ultimoInbound) => {
+    const r = await executar(config, bancoFalso({ provider: "meta_cloud", ultimoInbound }));
+
+    expect(r).toMatchObject({
+      status: "failed",
+      error: "janela_fechada",
+      detail: { reason: "janela_fechada", conversation_id: CONVERSA },
+    });
+    // O recibo gravado guarda o motivo, em vez de trocá-lo por `internal_error`.
+    expect(resultadoParaRecibo(r)).toMatchObject({ error: "janela_fechada" });
+    expect(sendMessageHandler).not.toHaveBeenCalled();
+    expect(avisarEnvioQueFalhou).toHaveBeenCalledTimes(1);
+    expect(avisarEnvioQueFalhou.mock.calls[0]![1]).toMatchObject({
+      organizationId: ORG,
+      conversationId: CONVERSA,
+      motivo: expect.stringContaining("não escreveu nas últimas 24 horas"),
+    });
   });
 });
 

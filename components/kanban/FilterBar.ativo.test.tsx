@@ -46,4 +46,23 @@ describe("FilterBar: gatilho ativo", () => {
     expect(gatilho(/^Status:/).getAttribute("data-ativo")).toBe("true");
     expect(gatilho(/^Responsável:/).hasAttribute("data-ativo")).toBe(false);
   });
+
+  it("sem quadro carregado (aba Lista), oferece etiquetas extras e motivos/categorias configurados", () => {
+    render(
+      <FilterBar
+        filters={{ status: "lost" }}
+        onChange={() => {}}
+        leads={[]}
+        settings={{
+          lost_reasons: [{ label: "Sem orçamento", categoria: "Cliente" }],
+        }}
+        tagsExtras={["vip", "solar"]}
+        semQuadro
+      />,
+    );
+
+    expect(gatilho(/^Tag:/)).not.toBeDisabled();
+    expect(gatilho(/^Motivo:/)).toBeInTheDocument();
+    expect(gatilho(/^Categoria:/)).toBeInTheDocument();
+  });
 });

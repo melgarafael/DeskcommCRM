@@ -1051,7 +1051,7 @@ export async function resolveConversationTurn(
   let recentMessages: ClassifierContextMessage[] = [];
   if (signalRow !== null && signal !== null) {
     const { rows: contextRows } = await db.query<{ direction: 'inbound' | 'outbound' } & CorpoDaMensagemRow>(
-      `select direction,body,type,media_url,media_storage_path,media_derived_text from messages
+      `select direction,body,type,media_url,media_storage_path,media_derived_text,metadata from messages
        where organization_id=$1 and conversation_id=$2 and (body is not null or media_derived_text is not null) and id<>$3
        order by sent_at desc,created_at desc,id desc limit $4`,
       [input.tenantId, input.conversationId, signalRow.id, MAX_CLASSIFIER_CONTEXT_MESSAGES],

@@ -23,7 +23,15 @@ export interface RascunhoDoAvisoDeAgendamento {
   lembrarAntes?: boolean;
   /** O resumo das 7h só sai em dia com agendamento (migration 9434). Opcional: ausente = desligado. */
   resumoSoComAgendamento?: boolean;
+  /**
+   * O modelo que leva o aviso pela conexão que só manda modelo (migration
+   * 9812): o id, `MODELO_DO_AVISO_DE_CASO` ou `""` (nenhum).
+   */
+  modelo?: string;
 }
+
+/** O valor do seletor para "o mesmo modelo do aviso de caso" — grava `null`. */
+export const MODELO_DO_AVISO_DE_CASO = "modelo-do-aviso-de-caso";
 
 /** O aviso de caso como a tela o vê; `null` quando ainda não tem número. */
 export interface AvisoDeCasoDoRascunho {
@@ -64,16 +72,23 @@ export function numeroPareceDeForaDoBrasil(telefone: string, telefoneExemplo: st
 }
 
 /** O que falta para o botão "Receber avisos" destravar; `null` = nada falta. */
-export type OQueFaltaParaLigar = "conexao_e_numero" | "conexao" | "numero" | null;
+export type OQueFaltaParaLigar = "conexao_e_numero" | "conexao" | "numero" | "modelo" | null;
 
 export function oQueFaltaParaLigar(fatos: {
   usaNumeroDoCaso: boolean;
   conexaoOferecida: boolean;
   telefoneOk: boolean;
+  /**
+   * A conexão que envia só manda modelo e nenhum foi escolhido (9812).
+   * Ausente = a pergunta não se aplica (conexão que aceita texto livre).
+   */
+  modeloOk?: boolean;
 }): OQueFaltaParaLigar {
-  if (fatos.usaNumeroDoCaso) return null;
-  if (!fatos.conexaoOferecida && !fatos.telefoneOk) return "conexao_e_numero";
-  if (!fatos.conexaoOferecida) return "conexao";
-  if (!fatos.telefoneOk) return "numero";
+  if (!fatos.usaNumeroDoCaso) {
+    if (!fatos.conexaoOferecida && !fatos.telefoneOk) return "conexao_e_numero";
+    if (!fatos.conexaoOferecida) return "conexao";
+    if (!fatos.telefoneOk) return "numero";
+  }
+  if (fatos.modeloOk === false) return "modelo";
   return null;
 }

@@ -92,6 +92,12 @@ Hub: "Ver tudo em IA" → `/app/ai`
 
 Hub: "Ver tudo em Análise" → `/app/analise`
 
+### Consultar o negócio
+
+| Tela | Caminho | Serve para | Quem vê | Observação |
+|---|---|---|---|---|
+| Studio visual | Análise → Hub "Ver tudo em Análise" → Studio visual `/app/assistente` | Criar mapas compartilhados e revisar sugestões da IA antes de salvar. | gerente ou acima | Exige o Assistente do CRM instalado e ligado na empresa. A conversa é privada. |
+
 ### Dinheiro
 
 | Tela | Caminho | Serve para | Quem vê | Observação |
@@ -166,7 +172,7 @@ administra a organização (a empresa). Títulos medidos no próprio arquivo da 
 
 | Rota | Título medido |
 |---|---|
-| `/admin/dashboard` | Dashboard |
+| `/admin/dashboard` | Dashboard — abas: Visão geral, Uso e custo (antigo `/admin/usage`) |
 | `/admin/tenants` | Tenants |
 | `/admin/tenants/new` | Novo Tenant |
 | `/admin/tenants/[id]` | não encontrei título no arquivo (mostra o painel do tenant) |
@@ -174,26 +180,25 @@ administra a organização (a empresa). Títulos medidos no próprio arquivo da 
 | `/admin/tenants/[id]/health` | Status de Saúde (do tenant) |
 | `/admin/users` | Usuários |
 | `/admin/users/[id]` | Detalhe do usuário |
-| `/admin/usage` | Uso & Custo |
 | `/admin/audit` | Audit Log |
 | `/admin/audit/[entryId]` | Detalhe da entrada de auditoria |
 | `/admin/incidents` | Incidentes |
 | `/admin/incidents/[id]` | Detalhe do incidente |
 | `/admin/inbox` | Supervisão de conversas (somente leitura; mostra "Selecione uma conversa para visualizar") |
 | `/admin/inbox/[conversationId]` | Conversa do tenant (somente leitura) |
-| `/admin/lgpd` | LGPD — visão entre empresas |
+| `/admin/lgpd` | LGPD — pedidos de todas as empresas |
 | `/admin/lgpd/requests/[id]` | Detalhe da solicitação LGPD |
 | `/admin/cadastro` | Cadastro |
 | `/admin/cobranca` | Cobrança dos seus clientes |
-| `/admin/configuracao` | Configuração da instalação |
+| `/admin/configuracao` | Configuração da instalação — abas: Contatos, WhatsApp, Servidor |
 | `/admin/destinos-internos` | Destinos internos |
-| `/admin/email` | Servidor de e-mail da instalação (título da aba; não conferi o cabeçalho visível) |
+| `/admin/email` | E-mail da instalação — abas: Servidor próprio (SMTP), Serviço externo (Resend, com passo a passo) |
 | `/admin/extensoes` | Extensões da instalação |
-| `/admin/google` | Google Agenda da instalação (título da aba; não conferi o cabeçalho visível) |
-| `/admin/marca` | Marca — inclui a seção "Atalhos no menu": até 3 links que aparecem no fim do menu lateral de todas as empresas e abrem em nova aba |
-| `/admin/meta` | API Oficial da Meta da instalação (título da aba; não conferi o cabeçalho visível) |
+| `/admin/google` | Google Agenda desta instalação |
+| `/admin/marca` | Marca — abas: Identidade, Tema e CSS, Atalhos no menu (até 3 links que aparecem no fim do menu lateral de todas as empresas e abrem em nova aba) |
+| `/admin/meta` | API Oficial da Meta desta instalação |
 | `/admin/modulos` | Módulos da instalação |
-| `/admin/sistema` | Recursos opcionais |
+| `/admin/sistema` | Recursos opcionais — abas: Módulos (o que a instalação oferece), Regras (como o atendimento se comporta), Empresas (cadastro, IA inicial e exceções por empresa), Servidor (videochamada, e-mail, agendas, telefonia, notificação e outras integrações, com a situação de cada uma) |
 | `/admin/platform-admins` | Platform Admins |
 | `/admin/forbidden` | Acesso negado |
 

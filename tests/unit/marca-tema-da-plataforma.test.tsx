@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  usePathname: () => "/admin/marca",
+  useSearchParams: () => new URLSearchParams("aba=aparencia"),
   notFound: () => {
     throw new Error("notFound");
   },

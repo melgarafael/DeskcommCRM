@@ -163,6 +163,7 @@ export interface ContextoDosFiltros {
    * para consultar.
    */
   camposDoFunil?: readonly CustomFieldDef[];
+  hoje?: string;
 }
 
 /**
@@ -223,7 +224,7 @@ export function applyFilters(
   // adianta o dia a oeste, e depois das 21h em Brasília "Apenas atrasados"
   // marcava como vencido o negócio que fecha HOJE (`expected_close_date >= today`
   // deixava de excluí-lo). A mesma conta que o resto do produto usa.
-  const today = diaDeHojeLocal();
+  const today = contexto?.hoje ?? diaDeHojeLocal();
   // ─── A BUSCA DO FUNIL IGNORA ACENTO (#3918, fatia 2) ────────────────────
   //
   // Aqui o termo e o texto do card eram só `.toLowerCase()`: "andreia" não

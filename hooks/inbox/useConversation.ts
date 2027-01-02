@@ -24,11 +24,28 @@ export function useConversation(id: string | null, enabled: boolean, orgId?: str
     queryKey: ["conversation", id],
     enabled: enabled && !!id,
     retry: false,
-    queryFn: ({ signal }) => lerConversa(id!, signal, orgId),
+    queryFn: async ({ client, queryKey, signal }) => {
+      try {
+        return await lerConversa(id!, signal, orgId);
+      } catch (erro) {
+        // A recusa DESCARTA a leitura anterior, em vez de só escondê-la: o erro
+        // guardado é sempre o último, e uma falha passageira depois da recusa a
+        // traria de volta à tela.
+        if (!signal.aborted && leituraRecusada(erro)) {
+          client.getQueryCache().find({ queryKey, exact: true })?.setState({ data: undefined, dataUpdatedAt: 0 });
+        }
+        throw erro;
+      }
+    },
   });
 }
 
 /** true quando o erro é um 404 (conversa inexistente ou fora do escopo). */
 export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
+}
+
+/** true quando o servidor recusou a leitura (sessão, permissão ou escopo), e não quando ela só falhou. */
+export function leituraRecusada(error: unknown): boolean {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }

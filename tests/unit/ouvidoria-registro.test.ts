@@ -293,6 +293,7 @@ describe("lerManifestacao — a organização é a chave, sempre", () => {
         status: "recebida",
         createdAt: "2026-10-28T12:00:00.000Z",
         updatedAt: "2026-10-28T12:00:00.000Z",
+        avisoPorEmail: null,
       },
     });
   });

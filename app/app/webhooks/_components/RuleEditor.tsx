@@ -91,7 +91,7 @@ import {
   type ActionType,
 } from "./labels";
 import { useCapacidadesLigadas, useModulosLigados } from "@/hooks/auth/AuthProvider";
-import { ActionConfigForm, defaultActionConfig, type ActionItem } from "./ActionConfigForm";
+import { ActionConfigForm, acaoNovaParaOGatilho, defaultActionConfig, type ActionItem } from "./ActionConfigForm";
 import { EtapaDeQualquerFunil } from "./EtapaDeQualquerFunil";
 import { FunilDaCondicao, HotelDaCondicao } from "./ValoresDeCondicao";
 import { ValorDaCondicaoDoContato } from "./CondicaoDoContato";
@@ -292,6 +292,9 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
   // #4365 — as condições são as do CONTATO: quem monta a regra quer filtrar
   // QUEM ligou (tags, nome), e o fato em si (a ligação perdida) já é o gatilho.
   "voice_call.missed": CONTACT_FIELDS,
+  // A ligação feita que ninguém atendeu: mesma régua da recebida, as condições
+  // são do contato que a empresa tentou alcançar.
+  "voice_call.outbound_unanswered": CONTACT_FIELDS,
   // A nota é a condição própria do gatilho ("só nota 4 ou 5", "só nota até 2"):
   // é ela que separa o pedido de avaliação pública da tarefa para o gestor.
   "satisfaction.rated": [...CONTACT_FIELDS, { value: "event.nota", label: "Nota (1 a 5)", op: "gte" }],
@@ -340,6 +343,12 @@ export const CURATED_FIELDS: Record<TriggerEvent, CuratedField[]> = {
     { value: "event.provider", label: "Plataforma", op: "eq" },
     ...CONTACT_FIELDS,
   ],
+  "pagamento.pago": CONTACT_FIELDS,
+  "pagamento.a_conferir": CONTACT_FIELDS,
+  "pagamento.link_enviado": CONTACT_FIELDS,
+  "pagamento.cancelado": CONTACT_FIELDS,
+  "pagamento.expirado": CONTACT_FIELDS,
+  "pagamento.estornado": CONTACT_FIELDS,
 };
 
 export const OP_LABELS: Record<Op, string> = {
@@ -685,7 +694,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
   };
 
   const addAction = (type: ActionType) => {
-    setActions((prev) => [...prev, defaultActionConfig(type)]);
+    setActions((prev) => [...prev, acaoNovaParaOGatilho(defaultActionConfig(type), triggerEvent)]);
   };
 
   const removeAction = (idx: number) => {
@@ -901,6 +910,7 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
               value={triggerEvent}
               onValueChange={(v) => {
                 setTriggerEvent(v as TriggerEvent);
+                if (!isEdit) setActions((prev) => prev.map((a) => acaoNovaParaOGatilho(a, v)));
                 setConditions([]);
                 setModoDasCondicoes("todas");
                 setAdvancedRows({});
@@ -918,6 +928,18 @@ export function RuleEditor({ open, onOpenChange, rule }: Props) {
                 ))}
               </SelectContent>
             </Select>
+
+            {/* O gatilho fica oferecido a toda organização (quem avisa é um
+                sistema de voz de fora, que o CRM não enxerga antes do primeiro
+                aviso). A frase diz do que ele depende, para a regra montada
+                sem esse sistema não parecer quebrada. */}
+            {triggerEvent === "voice_call.outbound_unanswered" ? (
+              <p className="text-xs text-muted-foreground">
+                {t(
+                  "Só dispara quando um sistema de voz conectado ao CRM avisa que uma ligação feita por ele não foi atendida.",
+                )}
+              </p>
+            ) : null}
 
             {ehGatilhoDeNovoContato ? (
               <div className="space-y-1 rounded-sm border border-border p-3">

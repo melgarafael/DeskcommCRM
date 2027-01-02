@@ -280,7 +280,8 @@ describe("a assinatura sai pela cadeia de envio, sem poluir messages.body", () =
       requestId: "req-2",
     };
     const { supabase } = dubleDe(
-      conversaCompleta({ providerConversationId: THREAD }),
+      // Janela de 24 h aberta: fora dela a automação é recusada (#7583).
+      { ...conversaCompleta({ providerConversationId: THREAD }), last_inbound_at: new Date().toISOString() },
       { assinatura_mensagens: { humanos: true, ia: true, nome_ia: "Assistente Virtual" } },
     );
     await sendMessageHandler(supabase, automacaoCtx, texto());

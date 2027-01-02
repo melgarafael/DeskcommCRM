@@ -23,6 +23,8 @@ import { tagDeIdioma } from "@/lib/i18n/datas";
 import { normalizarIdioma } from "@/lib/i18n/idiomas";
 import { traduzir } from "@/lib/i18n/dicionario";
 
+import { AbasNaUrl } from "@/components/ui/abas-na-url";
+import { CabecalhoDaTela } from "@/components/ui/cabecalho-da-tela";
 import { FormularioDaMarca } from "./_form";
 
 export const metadata = { title: "Marca da instalação" };
@@ -103,59 +105,78 @@ export default async function Page() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{traduzir("Marca", idioma)}</h1>
-        <p className="mt-1 text-sm text-text-muted">
-          {traduzir(
-            "O nome e a cor que este sistema mostra para todo mundo que usa esta instalação.",
-            idioma,
-          )}
-        </p>
-      </div>
-
-      <FormularioDaMarca
-        gravada={{
-          app_name: linha?.app_name ?? null,
-          logo_url: linha?.logo_url ?? null,
-          logo_path: linha?.logo_path ?? null,
-          accent_hex: linha?.accent_hex ?? null,
-          accent_dark_hex: linha?.accent_dark_hex ?? null,
-          // `true` é o default da coluna: sem linha ainda, é o valor que o
-          // `upsert` gravaria de qualquer forma.
-          show_powered_by: linha?.show_powered_by ?? true,
-        }}
-        nomeEmVigor={marca.name}
-        logoEmVigor={marca.logoUrl}
-        logoEscuroEmVigor={marca.logoDarkUrl}
-        // Mesma conversão caminho → URL do logo; `null` sem arquivo subido.
-        iconeDaAba={logoDaCamada(linha?.favicon_path, null)}
-        logoDoAmbiente={semOArquivo.logoUrl}
-        origens={marca.origens}
-        // `seeded_from_env` ligado significa que a linha é cópia do arquivo de
-        // instalação, não escolha de alguém nesta tela. Sem linha, também não é.
-        definidoNestaTela={linha !== null && !linha.seeded_from_env}
-        fallbackEm={instanteLegivel(linha?.fallback_at ?? null, tagDeIdioma(idioma))}
-        fallbackMotivo={linha?.fallback_reason ?? null}
+      <CabecalhoDaTela
+        titulo={traduzir("Marca", idioma)}
+        descricao={traduzir(
+          "O nome, as cores e o logo que todo mundo vê nesta instalação.",
+          idioma,
+        )}
       />
-      <TemaDaPlataforma
-        // Só o que o seletor mostra: a LEITURA da plataforma reconfere o id no
-        // banco a cada render, então a tela não precisa entregar o tema inteiro.
-        temas={temasInstalados.map((tema) => ({
-          instalacaoId: tema.instalacaoId,
-          rotulo: tema.rotulo,
-          versao: tema.versao,
-          paleta: tema.tema.palette,
-        }))}
-        escolhido={temaEscolhido}
+      <AbasNaUrl
+        rotulo={traduzir("Marca", idioma)}
+        abas={[
+          {
+            id: "identidade",
+            rotulo: traduzir("Identidade", idioma),
+            painel: (
+              <FormularioDaMarca
+                gravada={{
+                  app_name: linha?.app_name ?? null,
+                  logo_url: linha?.logo_url ?? null,
+                  logo_path: linha?.logo_path ?? null,
+                  accent_hex: linha?.accent_hex ?? null,
+                  accent_dark_hex: linha?.accent_dark_hex ?? null,
+                  // `true` é o default da coluna: sem linha ainda, é o valor que o
+                  // `upsert` gravaria de qualquer forma.
+                  show_powered_by: linha?.show_powered_by ?? true,
+                }}
+                nomeEmVigor={marca.name}
+                logoEmVigor={marca.logoUrl}
+                logoEscuroEmVigor={marca.logoDarkUrl}
+                // Mesma conversão caminho → URL do logo; `null` sem arquivo subido.
+                iconeDaAba={logoDaCamada(linha?.favicon_path, null)}
+                logoDoAmbiente={semOArquivo.logoUrl}
+                origens={marca.origens}
+                // `seeded_from_env` ligado significa que a linha é cópia do arquivo de
+                // instalação, não escolha de alguém nesta tela. Sem linha, também não é.
+                definidoNestaTela={linha !== null && !linha.seeded_from_env}
+                fallbackEm={instanteLegivel(linha?.fallback_at ?? null, tagDeIdioma(idioma))}
+                fallbackMotivo={linha?.fallback_reason ?? null}
+              />
+            ),
+          },
+          {
+            id: "aparencia",
+            rotulo: traduzir("Tema e CSS", idioma),
+            painel: (
+              <>
+                <TemaDaPlataforma
+                  // Só o que o seletor mostra: a LEITURA da plataforma reconfere o id no
+                  // banco a cada render, então a tela não precisa entregar o tema inteiro.
+                  temas={temasInstalados.map((tema) => ({
+                    instalacaoId: tema.instalacaoId,
+                    rotulo: tema.rotulo,
+                    versao: tema.versao,
+                    paleta: tema.tema.palette,
+                  }))}
+                  escolhido={temaEscolhido}
+                />
+                <CssPersonalizado
+                  gravado={cssPersonalizado}
+                  gravadoEscuro={cssPersonalizadoEscuro}
+                  erroAtual={validacaoCss.erro}
+                  erroAtualEscuro={validacaoCssEscuro.erro}
+                />
+              </>
+            ),
+          },
+          {
+            id: "menu",
+            rotulo: traduzir("Atalhos no menu", idioma),
+            painel: <AtalhosDoMenuDaInstalacao gravados={atalhos} />,
+          },
+        ]}
       />
-      <CssPersonalizado
-        gravado={cssPersonalizado}
-        gravadoEscuro={cssPersonalizadoEscuro}
-        erroAtual={validacaoCss.erro}
-        erroAtualEscuro={validacaoCssEscuro.erro}
-      />
-      {/* Atalhos externos no menu: aparência da instalação, como o CSS e o tema. */}
-      <AtalhosDoMenuDaInstalacao gravados={atalhos} />
     </div>
   );
 }
