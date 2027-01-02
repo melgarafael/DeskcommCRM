@@ -874,6 +874,18 @@
       "from": "contas",
       "to": "rotasDoModulo",
       "label": "quem conectou a conta: só essa pessoa pede, e a recusa diz o nome dela"
+    },
+    {
+      "id": "e84",
+      "from": "correcoes",
+      "to": "ferramentas",
+      "label": "a análise seguinte recebe o que não confere, e por quê"
+    },
+    {
+      "id": "e85",
+      "from": "achados",
+      "to": "ferramentas",
+      "label": "a análise seguinte procura de novo o que está em monitoramento"
     }
   ]
 }

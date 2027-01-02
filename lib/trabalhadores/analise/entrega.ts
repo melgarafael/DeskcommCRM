@@ -12,6 +12,7 @@ import { calcularCobertura, leiturasDaTarefa } from "./leitura";
 import {
   antesDoMarco, depoisDe, impressaoDe, mensagensDaTarefa, mensagensLegiveis, pontosDe, vemDepois, type Ponto, type Vista,
 } from "./mensagens";
+import { lerMonitorados, MONITORADOS_POR_ANALISE, pedirAtencao, ultimaProva, type RespostaSobreMonitorado } from "./retorno-da-equipe";
 import { comValores, metricasCitadas, problemaDoTexto } from "./texto";
 import { prepararSelecao } from "./universo";
 
@@ -20,12 +21,16 @@ export interface AnaliseEnviada {
   resumo: string;
   metricas: string[];
   achados: AchadoEnviado[];
+  /** Os achados em monitoramento que esta análise procurou e não viu. */
+  monitorados_que_nao_apareceram?: string[];
 }
 export interface AchadoEnviado {
   categoria: CategoriaDeAchado;
   titulo: string;
   explicacao: string;
   provas: { conversation_id: string; message_id: string }[];
+  /** Os achados em monitoramento que apareceram de novo neste. */
+  monitorados_que_apareceram?: string[];
 }
 export interface AnaliseGravada {
   analise_id: string;
@@ -45,11 +50,15 @@ const O_QUE_FAZER = {
   houve_resposta_depois: "houve resposta depois do período desta análise; retire o achado",
   ja_tem_proximo_passo: "já existe tarefa, horário marcado ou sequência de retorno para este cliente; retire o achado",
   sem_transferencia: "esta conversa não foi passada para uma pessoa; retire o achado",
+  monitorado_inexistente: "este id não é de um achado em monitoramento que esta tarefa alcança; use os de em_monitoramento, em trabalho_conversas_proximas",
+  monitorado_repetido: "responda uma vez só sobre cada achado em monitoramento",
+  sem_prova_nova: "para dizer que apareceu de novo, cite mensagem mais nova que as que já o provaram; se não há, ponha o id em monitorados_que_nao_apareceram",
+  monitorado_sem_resposta: "diga, de cada achado em em_monitoramento, se apareceu de novo; a lista está em trabalho_conversas_proximas. Falta",
 } as const;
 interface Problema {
   onde: string;
   codigo: keyof typeof O_QUE_FAZER;
-  /** Id da mensagem que contradiz o achado. */
+  /** Id da mensagem que contradiz o achado, ou do achado em monitoramento de que se fala. */
   veja?: string;
 }
 
@@ -106,6 +115,7 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
     conferirTexto(`texto do ${onde}`, achado.explicacao, fala);
     if (provas.length > 0) problemas.push(...(await contradicoes(ctx, tarefa, achado.categoria, provas)).map((p) => ({ onde, ...p })));
   }
+  problemas.push(...(await problemasDoMonitoramento(ctx, enviada, citadas, cobertura)));
   if (problemas.length > 0) {
     throw new RecusaDaAnalise(
       "analise_recusada",
@@ -114,6 +124,7 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
   }
 
   const versoes = await versoesDoAgente(admin, orgId, [...citadas.values()].filter((m) => m.sent_via === "ai").map((m) => m.id));
+  const monitorados: RespostaSobreMonitorado[] = naoApareceram(enviada, cobertura).map((achado_id) => ({ achado_id, apareceu_em: null }));
   const analiseId = await gravarRelatorio(ctx, tarefa, cobertura, comValores(enviada.resumo, retratos));
   try {
     for (const [i, achado] of enviada.achados.entries()) {
@@ -128,6 +139,7 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
           })
           .select("id").single(),
       );
+      monitorados.push(...(achado.monitorados_que_apareceram ?? []).map((m) => ({ achado_id: m.toLowerCase(), apareceu_em: id })));
       const provas = new Map(achado.provas.map((p) => [p.message_id, p]));
       await ler(
         "provas",
@@ -143,7 +155,8 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
       "entrega",
       admin.from("trabalhadores_entregas").insert({
         organization_id: orgId, tarefa_id: tarefaId, execucao_id: execucaoId, tipo: "analise", titulo: comValores(enviada.titulo, retratos),
-        resumo: comValores(enviada.resumo, retratos), ref_id: analiseId, conteudo: { metricas: idsDeMetrica },
+        resumo: comValores(enviada.resumo, retratos), ref_id: analiseId,
+        conteudo: { metricas: idsDeMetrica, ...(monitorados.length > 0 ? { monitorados } : {}) },
       }),
     );
   } catch (erro) {
@@ -151,6 +164,7 @@ export async function entregarAnalise(ctx: CtxDaExecucao, enviada: AnaliseEnviad
     throw erro;
   }
   // Depois da entrega: se isto falhar, a próxima rodada relê; nunca o contrário.
+  await pedirAtencao(admin, orgId, monitorados);
   await avancarMarcos(ctx, tarefa);
   await registrarEvento(admin, orgId, tarefaId, execucaoId, "entrega_criada", {
     tipo: "analise", ref_id: analiseId, achados: enviada.achados.length,
@@ -170,18 +184,61 @@ async function jaEntregue(ctx: CtxDaExecucao): Promise<AnaliseGravada | null> {
   const relatorio = await relatorioDaExecucao(ctx);
   if (!relatorio) return null;
   const { admin, orgId } = ctx;
-  const entrega = await ler<{ id: string } | null>(
+  const entrega = await ler<{ conteudo: { monitorados?: RespostaSobreMonitorado[] } | null } | null>(
     "entrega",
     admin
-      .from("trabalhadores_entregas").select("id")
+      .from("trabalhadores_entregas").select("conteudo")
       .eq("organization_id", orgId).eq("tipo", "analise").eq("ref_id", relatorio.id).maybeSingle(),
   );
   if (!entrega) return null;
+  // A primeira pode ter caído logo depois de gravar.
+  await pedirAtencao(admin, orgId, entrega.conteudo?.monitorados ?? []);
   const achados = await ler<{ id: string }[]>(
     "achados",
     admin.from("trabalhadores_achados").select("id").eq("organization_id", orgId).eq("relatorio_id", relatorio.id),
   );
   return { analise_id: relatorio.id, achados: achados.length, cobertura: relatorio.cobertura };
+}
+
+/** Sem ler conversa nenhuma, ninguém procurou. */
+const naoApareceram = ({ monitorados_que_nao_apareceram: ids = [] }: AnaliseEnviada, { inteiras, parciais }: Cobertura): string[] =>
+  inteiras + parciais > 0 ? ids.map((id) => id.toLowerCase()) : [];
+
+/** O que foi dito dos achados em monitoramento: só os que esta tarefa recebeu, um por um, e reaparição só com prova mais nova. */
+async function problemasDoMonitoramento(
+  ctx: CtxDaExecucao, enviada: AnaliseEnviada, citadas: ReadonlyMap<string, Citada>, cobertura: Cobertura,
+): Promise<Problema[]> {
+  const { admin, orgId } = ctx;
+  const problemas: Problema[] = [];
+  const monitorados = await lerMonitorados(ctx);
+  const respondidos = new Set<string>();
+  const responder = (onde: string, bruto: string) => {
+    const id = bruto.toLowerCase();
+    const achado = monitorados.find((m) => m.achado.id === id);
+    if (!achado) problemas.push({ onde, codigo: "monitorado_inexistente", veja: id });
+    else if (respondidos.has(id)) problemas.push({ onde, codigo: "monitorado_repetido", veja: id });
+    respondidos.add(id);
+    return achado;
+  };
+  for (const [i, { monitorados_que_apareceram: ids = [], provas }] of enviada.achados.entries()) {
+    const onde = `achado ${i + 1}`;
+    for (const id of ids) {
+      const monitorado = responder(onde, id);
+      if (!monitorado) continue;
+      const ultima = await ultimaProva(admin, orgId, monitorado.achado.id, monitorado.reaparicoes);
+      const nova = provas.some((p) => {
+        const citada = citadas.get(p.message_id);
+        return citada && (!ultima || vemDepois(citada, ultima));
+      });
+      if (!nova) problemas.push({ onde, codigo: "sem_prova_nova", veja: monitorado.achado.id });
+    }
+  }
+  for (const id of enviada.monitorados_que_nao_apareceram ?? []) responder("monitorados_que_nao_apareceram", id);
+  const faltam = monitorados.slice(0, MONITORADOS_POR_ANALISE).map((m) => m.achado.id).filter((id) => !respondidos.has(id));
+  if (cobertura.inteiras + cobertura.parciais > 0 && faltam.length > 0) {
+    problemas.push({ onde: "monitoramento", codigo: "monitorado_sem_resposta", veja: faltam.join(", ") });
+  }
+  return problemas;
 }
 
 /** Relatório sem entrega há mais que isso é sobra de queda, não gravação em andamento. */

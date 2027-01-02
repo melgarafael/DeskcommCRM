@@ -59,6 +59,8 @@ export async function agirNoAchado({ admin, orgId, autor, requestId }: Quem, ach
             organization_id: orgId, achado_id: achadoId, autor, confere: pedido.confere === true, texto: pedido.texto ?? null,
             // Resposta nova no lugar de uma que tinha sido apagada.
             redigida_em: null,
+            // Quem muda de resposta respondeu agora: a validade da correção conta desta data.
+            created_at: new Date().toISOString(),
           },
           { onConflict: "organization_id,achado_id,autor" },
         ),
