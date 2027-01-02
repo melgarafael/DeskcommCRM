@@ -14,6 +14,7 @@ import type * as InboundTurnModule from "@/lib/agent-engine/agent/inbound-turn";
 import type { createFollowupTurnHandler as CreateFollowupTurnHandlerFn } from "@/lib/agent-engine/agent/followup-turn";
 import type { enviarTextoFixoPendente as EnviarTextoFixoPendenteFn } from "./enviar-texto-fixo";
 import {
+  conversaDeHumanoNoFollowup,
   decidirDesfechoDoVeto,
   motivoDoHandoff,
   type PoliticaDeHandoff,
@@ -110,9 +111,15 @@ const TABELA_COMPLETA: readonly LinhaDaTabela[] = POLITICAS.flatMap((politica): 
   ),
 ]);
 
-type MotivoDeHandoff = "conversa_silenciada" | "force_human" | "ai_opt_out" | "contato_interno";
+type MotivoDeHandoff =
+  | "conversa_silenciada"
+  | "conversa_de_humano"
+  | "force_human"
+  | "ai_opt_out"
+  | "contato_interno";
 const MOTIVOS_COMPARTILHADOS: readonly MotivoDeHandoff[] = [
   "conversa_silenciada",
+  "conversa_de_humano",
   "force_human",
   "ai_opt_out",
   "contato_interno",
@@ -245,9 +252,20 @@ async function rodarNoWorker(
   const fimMs = fimDoSilencioIso ? Date.parse(fimDoSilencioIso) : null;
 
   const query = vi.fn(async (sql: string): Promise<{ rows: Array<Record<string, unknown>>; rowCount?: number }> => {
-    // `isLeadInHandoff`
+    // `isLeadInHandoff` — não enxerga `conversa_de_humano` sem silêncio.
     if (/as handoff/.test(sql)) {
-      return { rows: [{ handoff: true }] };
+      return { rows: [{ handoff: motivo !== "conversa_de_humano" }] };
+    }
+    // `conversaDeHumanoNoFollowup` — lê `assignee_kind` + `metadata` para `lerModoIaComDono`.
+    if (/v\.assignee_kind,\s*v\.metadata/.test(sql)) {
+      return {
+        rows: [
+          {
+            assignee_kind: motivo === "conversa_de_humano" ? "user" : "ai",
+            metadata: {},
+          },
+        ],
+      };
     }
     // `lerOpcaoDaInscricao` (`send_when_assigned` sem `handoff_policy`)
     if (/select p\.send_when_assigned\s+from followup_enrollments/i.test(sql)) {
@@ -406,6 +424,9 @@ describe("paridade cron × worker na mesma tabela de (política, motivo) (#7434)
       const pool = {
         query: vi.fn(async (sql: string) => {
           if (/as handoff/.test(sql)) return { rows: [{ handoff: true }] };
+          if (/v\.assignee_kind,\s*v\.metadata/.test(sql)) {
+            return { rows: [{ assignee_kind: "ai", metadata: {} }] };
+          }
           return {
             rows: [
               {
@@ -431,5 +452,48 @@ describe("paridade cron × worker na mesma tabela de (política, motivo) (#7434)
       );
       expect(res, `${flag} com pause não pode retornar adiada`).toBeNull();
     }
+  });
+
+  it("conversa_de_humano sem silêncio veta no turno e lê ai_com_dono com lerModoIaComDono (#7495)", async () => {
+    for (const metadata of [{}, { ai_com_dono: "true" }, { ai_com_dono: 1 }, { ai_com_dono: "sim" }]) {
+      const pool = {
+        query: vi.fn(async (sql: string) => {
+          if (/as handoff/.test(sql)) return { rows: [{ handoff: false }] };
+          if (/v\.assignee_kind,\s*v\.metadata/.test(sql)) {
+            return { rows: [{ assignee_kind: "user", metadata }] };
+          }
+          return {
+            rows: [
+              {
+                status: "active",
+                current_node_id: NODE,
+                steps_taken: 1,
+                handoff_policy: "pause",
+                send_when_assigned: false,
+                force_human: false,
+                ai_opt_out: false,
+                contato_interno: false,
+                conversa_silenciada: false,
+                fim_do_silencio_ms: null,
+              },
+            ],
+          };
+        }),
+      } as never;
+      expect(await conversaDeHumanoNoFollowup(pool, ORG, CONTACT)).toBe(true);
+      const res = await aplicarPessoaNoComandoAoTurno(
+        pool,
+        { organizationId: ORG, enrollmentId: ENR, nodeId: NODE, contactId: CONTACT, passoDeTexto: true },
+        AGORA,
+      );
+      expect(res).toEqual({ kind: "adiada", ate: TETO });
+    }
+
+    const poolComIa = {
+      query: vi.fn(async () => ({
+        rows: [{ assignee_kind: "user", metadata: { ai_com_dono: true } }],
+      })),
+    } as never;
+    expect(await conversaDeHumanoNoFollowup(poolComIa, ORG, CONTACT)).toBe(false);
   });
 });

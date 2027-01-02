@@ -16,6 +16,7 @@
  */
 import type pg from "pg";
 
+import { donoHumanoVetaIA, lerModoIaComDono } from "@/lib/ai/elegibilidade/ia-com-dono";
 import { sqlContatoInterno } from "@/lib/contacts/tags-internas";
 import { CONVERSATION_TERMINAL_STATUSES } from "@/lib/schemas";
 
@@ -62,11 +63,14 @@ export function motivoDoHandoff(flags: {
   forceHuman: boolean;
   aiOptOut: boolean;
   conversaSilenciada: boolean;
+  /** Dono humano sem silêncio. A mesma pergunta de `donoHumanoVetaIA`. */
+  conversaDeHumano?: boolean;
   contatoInterno: boolean;
 }): string | null {
   if (flags.forceHuman) return "force_human";
   if (flags.aiOptOut) return "ai_opt_out";
   if (flags.conversaSilenciada) return "conversa_silenciada";
+  if (flags.conversaDeHumano) return "conversa_de_humano";
   if (flags.contatoInterno) return "contato_interno";
   return null;
 }
@@ -111,6 +115,40 @@ export function decidirDesfechoDoVeto(input: {
       ? Math.min(fim, teto)
       : teto;
   return { kind: "deferred", until: new Date(ate), reason: "pessoa_no_comando" };
+}
+
+/**
+ * #7495 — Dono humano sem silêncio, só para o envio fixo do follow-up.
+ *
+ * `isLeadInHandoff` permanece lendo apenas `force_human` + `bot_silenced_until`
+ * (contrato espelhado em `lib/inbox/comando-da-conversa.ts` e guardado pelo
+ * teste de espelho). No follow-up, porém, o cron veta `conversa_de_humano` via
+ * `decidirElegibilidade`; `sendFixedOutbound` consulta esta função para chegar
+ * ao mesmo desfecho sem alterar o gate do motor moderno.
+ */
+export async function conversaDeHumanoNoFollowup(
+  pool: pg.Pool,
+  tenantId: string,
+  leadId: string,
+  opcoes: { conversationId?: string | null } = {},
+): Promise<boolean> {
+  const conversationId = opcoes.conversationId ?? null;
+  const escopo = conversationId === null ? "" : "and v.id = $3";
+  const { rows } = await pool.query<{ assignee_kind: string | null; metadata: unknown }>(
+    `select v.assignee_kind, v.metadata
+       from conversations v
+      where v.organization_id = $1
+        and v.contact_id = $2
+        and v.status not in (${STATUS_TERMINAIS_EM_SQL})
+        ${escopo}`,
+    escopo === "" ? [tenantId, leadId] : [tenantId, leadId, conversationId],
+  );
+  return rows.some((v) =>
+    donoHumanoVetaIA({
+      assigneeKind: v.assignee_kind,
+      iaComDono: lerModoIaComDono(v.metadata),
+    }),
+  );
 }
 
 /**
@@ -174,11 +212,21 @@ export async function desfechoDoVetoNoWorker(
     return { kind: "skipped", reason: "O envio foi recusado pelas regras do atendimento." };
   }
 
+  const conversaDeHumano =
+    linha.force_human === true ||
+    linha.ai_opt_out === true ||
+    linha.conversa_silenciada === true
+      ? false
+      : await conversaDeHumanoNoFollowup(pool, alvo.organizationId, alvo.contactId, {
+          conversationId: alvo.conversationId,
+        });
+
   const motivo =
     motivoDoHandoff({
       forceHuman: linha.force_human === true,
       aiOptOut: linha.ai_opt_out === true,
       conversaSilenciada: linha.conversa_silenciada === true,
+      conversaDeHumano,
       contatoInterno: linha.contato_interno === true,
     }) ?? "conversa_silenciada";
 

@@ -90,7 +90,7 @@ import { AgendaPuladoError, MOTIVO_DO_PULO, decidirNoEnvio } from '@/lib/agenda/
 import { escolhaDoFluxoPg } from '@/lib/agenda/escolha-no-envio-leitura';
 import { protecaoAgendaPg } from '@/lib/agenda/protecao-followup';
 import { aplicarPessoaNoComandoAoTurno } from '@/lib/followup/pessoa-no-comando-no-turno';
-import { desfechoDoVetoNoWorker } from '@/lib/followup/desfecho-do-veto';
+import { conversaDeHumanoNoFollowup, desfechoDoVetoNoWorker } from '@/lib/followup/desfecho-do-veto';
 import { liberaEnvioComODono } from '@/lib/followup/envio-com-o-dono';
 import { fusoDaOrganizacao } from './fuso-da-org';
 import {
@@ -1955,7 +1955,10 @@ async function sendFixedOutbound(
   const { tenantId, leadId, channelSessionId, conversationId } = target;
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: tenantId, lead_id: leadId });
 
-  if (await isLeadInHandoff(pool, tenantId, leadId, { conversationId })) {
+  if (
+    (await isLeadInHandoff(pool, tenantId, leadId, { conversationId })) ||
+    (await conversaDeHumanoNoFollowup(pool, tenantId, leadId, { conversationId }))
+  ) {
     // #3974 — A OPÇÃO POR FLUXO "enviar mesmo com a conversa atribuída".
     //
     // O dono da conversa (assumir/atribuir) grava `bot_silenced_until =

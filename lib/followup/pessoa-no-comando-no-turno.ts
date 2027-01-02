@@ -29,6 +29,7 @@ import type pg from 'pg';
 import { isLeadInHandoff } from '@/lib/agent-engine/agent/human-handoff';
 import { sqlContatoInterno } from '@/lib/contacts/tags-internas';
 import {
+  conversaDeHumanoNoFollowup,
   decidirDesfechoDoVeto,
   motivoDoHandoff,
   normalizarPoliticaDeHandoff,
@@ -56,7 +57,11 @@ export async function aplicarPessoaNoComandoAoTurno(
   },
   agora: Date,
 ): Promise<DesfechoDaPessoaNoComando> {
-  if (!(await isLeadInHandoff(pool, alvo.organizationId, alvo.contactId))) return null;
+  const emHandoff = await isLeadInHandoff(pool, alvo.organizationId, alvo.contactId);
+  const conversaDeHumanoInicial = emHandoff
+    ? false
+    : await conversaDeHumanoNoFollowup(pool, alvo.organizationId, alvo.contactId);
+  if (!emHandoff && !conversaDeHumanoInicial) return null;
 
   const { rows } = await pool.query<{
     status: string;
@@ -95,10 +100,20 @@ export async function aplicarPessoaNoComandoAoTurno(
   // não "pessoa no comando" temporária: com `pause` não devem adiar para sempre
   // nem cancelar com motivo falso `pessoa_no_comando`. O desfecho real segue
   // pela regra única (`decidirDesfechoDoVeto`) em `sendFixedOutbound`.
+  // #7495 — `conversa_de_humano` entra pela função `conversaDeHumanoNoFollowup`
+  // (que lê `lerModoIaComDono`), com precedência acima de `contato_interno`.
+  const conversaDeHumano =
+    conversaDeHumanoInicial ||
+    (linha.force_human === true ||
+    linha.ai_opt_out === true ||
+    linha.conversa_silenciada === true
+      ? false
+      : await conversaDeHumanoNoFollowup(pool, alvo.organizationId, alvo.contactId));
   const motivo = motivoDoHandoff({
     forceHuman: linha.force_human === true,
     aiOptOut: linha.ai_opt_out === true,
     conversaSilenciada: linha.conversa_silenciada === true,
+    conversaDeHumano,
     contatoInterno: linha.contato_interno === true,
   });
   if (motivo !== null && !VETOS_DE_PESSOA.has(motivo)) return null;
