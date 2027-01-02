@@ -170,10 +170,12 @@ function GuardrailFields({
   disabled?: boolean;
 }) {
   const t = useT();
+  const baseId = React.useId();
   const reasonField = (
     <div className="space-y-1">
-      <Label className="text-xs">{t("Motivo")}</Label>
+      <Label htmlFor={`${baseId}-reason`} className="text-xs">{t("Motivo")}</Label>
       <Input
+        id={`${baseId}-reason`}
         value={item.reason}
         onChange={(e) => onPatch({ reason: e.target.value } as Partial<GuardrailItem>)}
         disabled={disabled}
@@ -185,8 +187,9 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1 md:col-span-2">
-          <Label className="text-xs">{t("Padrão (regex)")}</Label>
+          <Label htmlFor={`${baseId}-pattern`} className="text-xs">{t("Padrão (regex)")}</Label>
           <Input
+            id={`${baseId}-pattern`}
             value={item.pattern}
             onChange={(e) => onPatch({ pattern: e.target.value } as Partial<GuardrailItem>)}
             disabled={disabled}
@@ -194,8 +197,9 @@ function GuardrailFields({
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Opções da regex")}</Label>
+          <Label htmlFor={`${baseId}-flags`} className="text-xs">{t("Opções da regex")}</Label>
           <Input
+            id={`${baseId}-flags`}
             value={item.flags ?? "i"}
             onChange={(e) => onPatch({ flags: e.target.value } as Partial<GuardrailItem>)}
             disabled={disabled}
@@ -211,8 +215,9 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Citações mínimas")}</Label>
+          <Label htmlFor={`${baseId}-min-citations`} className="text-xs">{t("Citações mínimas")}</Label>
           <Input
+            id={`${baseId}-min-citations`}
             type="number"
             min={1}
             max={10}
@@ -234,8 +239,9 @@ function GuardrailFields({
     return (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
         <div className="space-y-1">
-          <Label className="text-xs">{t("Hora início (0-23)")}</Label>
+          <Label htmlFor={`${baseId}-start-hour`} className="text-xs">{t("Hora início (0-23)")}</Label>
           <Input
+            id={`${baseId}-start-hour`}
             type="number"
             min={0}
             max={23}
@@ -247,8 +253,9 @@ function GuardrailFields({
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">{t("Hora fim (0-23)")}</Label>
+          <Label htmlFor={`${baseId}-end-hour`} className="text-xs">{t("Hora fim (0-23)")}</Label>
           <Input
+            id={`${baseId}-end-hour`}
             type="number"
             min={0}
             max={23}
@@ -260,8 +267,9 @@ function GuardrailFields({
           />
         </div>
         <div className="space-y-1 md:col-span-2">
-          <Label className="text-xs">{t("Fuso horário")}</Label>
+          <Label htmlFor={`${baseId}-timezone`} className="text-xs">{t("Fuso horário")}</Label>
           <Input
+            id={`${baseId}-timezone`}
             value={item.timezone ?? "America/Sao_Paulo"}
             onChange={(e) => onPatch({ timezone: e.target.value } as Partial<GuardrailItem>)}
             disabled={disabled}
